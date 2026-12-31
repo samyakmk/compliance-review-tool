@@ -2,22 +2,22 @@
 
 ## Application and data layer
 
-React and TypeScript render four routes with fictional examples. Vite proxies relative `/api` requests to FastAPI in development. After the build, FastAPI serves the client and API on one origin, including direct entry to each screen. `GET /api/health` checks that the API process is responding.
+React and TypeScript render a demo profile picker and four work screens. The submission portal, review queue, and review workspace read persisted PostgreSQL records. The policy library remains a static preview. Vite proxies relative `/api` requests to FastAPI in development. After the build, FastAPI serves the client and API on one origin, including direct entry to each screen. `GET /api/health` checks that the API process is responding.
 
-FastAPI accepts authenticated uploads, queues automated reviews, and exposes version-scoped progress and execution history. The API and review worker run in the same FastAPI process in development and production. The React screens still use demo records. See the [review API contracts](review-api.md).
+FastAPI accepts authenticated uploads, queues automated reviews, and exposes version-scoped progress and execution history. The API and review worker run in the same FastAPI process in development and production. In local demo mode, the standalone profile picker opens role-specific tools. Reviewers can consult the read-only policy library, and submitters can track their organization’s submissions from direct links. FastAPI resolves the selected account and applies the same service-level authorization as for bearer callers. See the [review API contracts](review-api.md).
 
 | Directory | Responsibility |
 | --- | --- |
-| `client/src/pages/` | Submission portal (`/submit`), review queue (`/queue`), review workspace (`/reviews/:submissionId`), and policy library (`/policies`) |
+| `client/src/pages/` | Demo profile picker (`/`), submission portal (`/submit`), review queue (`/queue`), review workspace (`/reviews/:submissionId`), and policy library (`/policies`) |
 | `client/src/components/` | Shared presentation components |
-| `client/src/demo.ts` | Fictional assets, submissions, and review results |
+| `client/src/api.ts`, `useResource.ts` | Typed same-origin API calls, refresh, and polling |
 | `client/src/styles.css`, `client/tailwind.config.js` | Shared typography, color tokens, panels, controls, and focus states |
 | `server/app/models.py` | SQLAlchemy models, enums, and typed catalog and evidence values |
 | `server/app/catalog.py`, `data.py`, `reviews.py` | Catalog publication, submission and asset access, review execution, and human actions |
 | `server/app/engine/` | Seven-stage automated review and OpenAI integration |
-| `server/app/auth.py`, `api.py`, `api_types.py` | Bearer authentication, role checks, uploads, progress, and execution contracts |
+| `server/app/auth.py`, `api.py`, `api_types.py` | Account resolution, role checks, uploads, progress, and execution contracts |
 | `server/app/review_requests.py` | Account-scoped idempotency receipts for submission, revision, and rerun |
-| `server/app/seed.py` | Fictional catalog and accounts, plus operator token issuance |
+| `server/app/seed.py`, `demo.py` | Fictional catalog and accounts, opt-in persisted review examples, and operator token issuance |
 | `server/migrations/` | Alembic configuration and revisions |
 | `server/tests/` | API, configuration, and isolated PostgreSQL integration tests |
 | `scripts/` | npm entry point for the repository-local Python environment |
@@ -53,6 +53,7 @@ FastAPI accepts authenticated uploads, queues automated reviews, and exposes ver
 - Asset, version, first run, request receipt, and audit events commit together. Workers claim committed jobs with PostgreSQL row locks. An expired attempt is finalized with its completed stages preserved. An automatic retry records its parent attempt, uses the same captured catalog, and reruns the workflow from the original asset.
 - Reviewers can make version-specific decisions independently of automation. A decision may cite a run from that same version. Finding overrides append a disposition and reason for that version and run. Use the latest human decision for a version's review status and retain prior decisions and overrides in its history. A revision starts with its own decision history.
 - Each account has one role. Submitters can submit, revise, and access assets, progress, run history, and decisions for their own organization. Reviewers can read submissions and full execution details across organizations, assign reviewers, queue reviews, override findings, and record decisions. Policy administrators publish product and policy revisions. Trusted server worker functions persist automated execution. Access checks run in the server services and the HTTP layer resolves account identity from the database on every authenticated request.
+- The demo picker is opt-in with `CLEARPATH_DEMO_MODE=1` and requires a loopback HTTP host and peer. It accepts only the three preset profile IDs and resolves active seeded accounts of the expected role. The browser stores only the chosen profile ID. Use this mode with the fictional local database.
 - Local operators issue opaque bearer tokens with `npm run db:token`. PostgreSQL stores their digests. Rotation and account deactivation revoke access. Demo accounts are seeded without credentials. Use HTTPS for bearer credentials in deployment.
 
 See the [review engine interfaces](review-engine.md) and the [fictional compliance assumptions](fictional-compliance.md) for seeded terms and rule scope.

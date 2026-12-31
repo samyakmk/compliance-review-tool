@@ -32,6 +32,12 @@ class Principal:
     role: Role
     organization_id: UUID | None
 
+    @classmethod
+    def from_account(cls, account: Account) -> "Principal":
+        return cls(
+            account.id, account.email, account.display_name, account.role, account.organization_id,
+        )
+
 
 def require_role(actor: Principal, *roles: Role) -> None:
     if actor.role not in roles:
@@ -50,13 +56,7 @@ def authenticate(session: Session, token: str) -> Principal | None:
     )
     if account is None:
         return None
-    return Principal(
-        account.id,
-        account.email,
-        account.display_name,
-        account.role,
-        account.organization_id,
-    )
+    return Principal.from_account(account)
 
 
 def rotate_token(session: Session, email: str) -> str:

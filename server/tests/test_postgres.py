@@ -40,11 +40,13 @@ from app.data import (
     read_asset,
     revise_submission,
 )
+from app.demo import seed_demo_submissions
 from app.engine import worker
 from app.engine.types import ENGINE_VERSION, ReviewError
 from app.engine.worker import (
     execute_review,
     process_next_review,
+    queue_revision,
     queue_submission,
     revise_for_review,
     submit_for_review,
@@ -398,6 +400,8 @@ async def test_authentication_roles_and_asset_scope(
             "display_name": admin.display_name,
             "role": Role.POLICY_ADMIN,
             "organization_id": None,
+            "organization_name": None,
+            "organization_kind": None,
         }
 
         with factory.begin() as session:
@@ -831,3 +835,139 @@ async def test_live_api_submission(postgres: tuple[sessionmaker[Session], Config
             item["id"] for item in execution["findings"]
         }
     print(f"Live FastAPI review persisted {len(steps)} stages and {len(findings)} findings.")
+
+
+@pytest.mark.anyio
+async def test_queue_projects_latest_version_attempt_and_decision(
+    postgres: tuple[sessionmaker[Session], Config],
+) -> None:
+    factory, _ = postgres
+    with factory.begin() as session:
+        seed_reference_data(session)
+        assert seed_demo_submissions(session) == 3
+        assert seed_demo_submissions(session) == 0
+        growth, growth_token = _login(session, GROWTH)
+        _, affiliate_token = _login(session, AFFILIATE)
+        _, reviewer_token = _login(session, REVIEWER)
+    reviewer = _bearer(reviewer_token)
+    transport = ASGITransport(app=create_app())
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        queue = "/api/submissions"
+        assert (await client.get(queue)).status_code == 401
+        assert (await client.get(queue, headers=_bearer(growth_token))).status_code == 403
+        response = await client.get(queue, headers=reviewer)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "private, no-store"
+        rows = response.json()
+        assert len(rows) == 3
+        loan = next(item for item in rows if item["organization_name"] == "Growth Marketing")
+        assert loan["severity"] == "high" and loan["finding_count"] == 2
+        assert loan["completed_steps"] == loan["total_steps"] == 7
+        assert loan["reviewer_name"] == "Morgan Ellis"
+        assert "campaign_context" not in loan and "filename" not in loan
+        affiliate = next(item for item in rows if item["organization_kind"] == "affiliate")
+        assert affiliate["outcome"] == "approved" and affiliate["severity"] is None
+        url = f"{queue}/{loan['id']}"
+        assert (await client.get(url, headers=_bearer(affiliate_token))).status_code == 404
+        detail = (await client.get(url, headers=_bearer(growth_token))).json()
+        assert detail["filename"] == "spring-loan.txt" and detail["campaign_context"]["purpose"]
+        assert detail["severity"] is None and detail["finding_count"] == 0
+
+        decisions = f"/api/versions/{loan['version_id']}/decisions"
+        decision = {
+            "outcome": "changes_requested", "reason": "Remove the approval guarantee.",
+            "run_id": loan["run_id"],
+        }
+        assert (await client.post(
+            decisions, headers=_bearer(growth_token), json=decision,
+        )).status_code == 403
+        assert (await client.post(
+            decisions, headers=reviewer, json={**decision, "run_id": affiliate["run_id"]},
+        )).status_code == 404
+        assert (await client.post(decisions, headers=reviewer, json=decision)).status_code == 201
+        decided = (await client.get(url, headers=_bearer(growth_token))).json()
+        assert decided["outcome"] == decision["outcome"]
+        assert decided["decision_reason"] == decision["reason"]
+
+        with factory.begin() as session:
+            version, attempt = queue_revision(
+                session, growth, UUID(loan["id"]), replace(CAMPAIGN, title="Spring loan revision"),
+                UPLOAD,
+            )
+        revised = (await client.get(url, headers=reviewer)).json()
+        assert revised["run_id"] == str(attempt.id) and revised["run_status"] == "queued"
+        assert revised["version_id"] == str(version.id) and revised["version_number"] == 2
+        assert revised["outcome"] is None and revised["severity"] is None
+        assert revised["completed_steps"] == 0 and revised["finding_count"] == 0
+
+
+@pytest.mark.anyio
+async def test_local_demo_profiles_use_seeded_account_permissions(
+    postgres: tuple[sessionmaker[Session], Config], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    factory, _ = postgres
+    with factory.begin() as session:
+        seed_reference_data(session)
+        seed_demo_submissions(session)
+        _, reviewer_token = _login(session, REVIEWER)
+    monkeypatch.setenv("CLEARPATH_DEMO_MODE", "1")
+    app = create_app()
+    profile_header = "X-ClearPath-Demo-Profile"
+    submitter = {profile_header: "submitter"}
+    reviewer = {profile_header: "reviewer"}
+    admin = {profile_header: "policy-admin"}
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://localhost") as client:
+        profiles_endpoint = "/api/auth/demo-profiles"
+        listing = await client.get(profiles_endpoint)
+        assert listing.status_code == 200
+        assert listing.headers["cache-control"] == "no-store"
+        assert [(p["id"], p["role"]) for p in listing.json()] == [
+            ("submitter", "submitter"), ("reviewer", "reviewer"), ("policy-admin", "policy_admin"),
+        ]
+        assert listing.json()[0]["organization_name"] == "Growth Marketing"
+        assert all("email" not in p for p in listing.json())
+        assert (await client.get("/api/auth/me", headers=submitter)).json()["email"] == GROWTH
+        assert (await client.get("/api/auth/me", headers=admin)).json()["email"] == ADMIN
+        assert (await client.get("/api/auth/me")).status_code == 401
+        assert (await client.get(
+            "/api/auth/me", headers={profile_header: AFFILIATE},
+        )).status_code == 401
+        assert (await client.get("/api/submissions", headers=submitter)).status_code == 403
+        assert (await client.get("/api/submissions", headers=admin)).status_code == 403
+        queue = (await client.get("/api/submissions", headers=reviewer)).json()
+        assert len(queue) == 3
+        own = next(row for row in queue if row["organization_name"] == "Growth Marketing")
+        affiliate = next(row for row in queue if row["organization_kind"] == "affiliate")
+        assert (await client.get(
+            f"/api/submissions/{own['id']}", headers=submitter,
+        )).status_code == 200
+        assert (await client.get(
+            f"/api/submissions/{affiliate['id']}", headers=submitter,
+        )).status_code == 404
+
+        assert (await client.get(
+            profiles_endpoint, headers={"Host": "nonlocal.example"},
+        )).status_code == 404
+        assert (await client.get(
+            "/api/submissions", headers={**reviewer, "Host": "nonlocal.example"},
+        )).status_code == 401
+        async with AsyncClient(
+            transport=ASGITransport(app=app, client=("192.0.2.1", 50000)),
+            base_url="http://localhost",
+        ) as remote:
+            assert (await remote.get(profiles_endpoint)).status_code == 404
+            assert (await remote.get("/api/submissions", headers=reviewer)).status_code == 401
+
+        with factory.begin() as session:
+            account = session.scalars(select(Account).where(Account.email == GROWTH)).one()
+            account.active = False
+        assert len((await client.get(profiles_endpoint)).json()) == 2
+        assert (await client.get("/api/auth/me", headers=submitter)).status_code == 401
+
+        monkeypatch.setenv("CLEARPATH_DEMO_MODE", "0")
+        assert (await client.get(profiles_endpoint)).status_code == 404
+        assert (await client.get("/api/submissions", headers=reviewer)).status_code == 401
+        assert (await client.get(
+            "/api/submissions", headers=_bearer(reviewer_token),
+        )).status_code == 200

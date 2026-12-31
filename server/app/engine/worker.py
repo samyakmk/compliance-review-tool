@@ -74,28 +74,35 @@ class DatabaseJournal:
 
     def finish(self, stage: Stage, record: StepRecord) -> None:
         with self.factory.begin() as session:
-            result = record.result
-            if stage == Stage.GENERATE_FINDINGS:
-                self.finding_ids = []
-                for issue in record.findings:
-                    finding = record_finding(session, self.run_id, stage, FindingInput(
-                        title=issue.title,
-                        severity=issue.severity,
-                        reasoning=issue.explanation,
-                        evidence=issue.evidence,
-                        correction=issue.correction,
-                        policy_code=issue.policy_code,
-                        category=issue.category,
-                        uncertainty=issue.uncertainty,
-                        product_refs=issue.product_refs,
-                    ))
-                    self.finding_ids.append(str(finding.id))
-                result = json_object({**result, "finding_ids": self.finding_ids})
-            if stage == Stage.SUMMARIZE:
-                result = json_object({**result, "prioritized_finding_ids": self.finding_ids})
-            finish_step(session, self.run_id, stage, result, record.evidence)
-            if stage == Stage.SUMMARIZE:
-                finish_review(session, self.run_id, result)
+            persist_stage(session, self.run_id, stage, record, self.finding_ids)
+
+
+def persist_stage(
+    session: Session, run_id: UUID, stage: Stage, record: StepRecord, finding_ids: list[str],
+) -> None:
+    """Write one stage, its findings and, for the final stage, the run summary."""
+    result = record.result
+    if stage == Stage.GENERATE_FINDINGS:
+        finding_ids.clear()
+        for issue in record.findings:
+            finding = record_finding(session, run_id, stage, FindingInput(
+                title=issue.title,
+                severity=issue.severity,
+                reasoning=issue.explanation,
+                evidence=issue.evidence,
+                correction=issue.correction,
+                policy_code=issue.policy_code,
+                category=issue.category,
+                uncertainty=issue.uncertainty,
+                product_refs=issue.product_refs,
+            ))
+            finding_ids.append(str(finding.id))
+        result = json_object({**result, "finding_ids": finding_ids})
+    if stage == Stage.SUMMARIZE:
+        result = json_object({**result, "prioritized_finding_ids": finding_ids})
+    finish_step(session, run_id, stage, result, record.evidence)
+    if stage == Stage.SUMMARIZE:
+        finish_review(session, run_id, result)
 
 
 def execute_review(

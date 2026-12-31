@@ -17,6 +17,7 @@ from app.catalog import (
     publish_product,
 )
 from app.db import database_url, session_factory
+from app.demo import seed_demo_submissions
 from app.models import Account, Category, Channel, Organization, OrganizationKind, PolicyKind, Role
 
 PRODUCTS = (
@@ -278,7 +279,8 @@ def seed_reference_data(session: Session) -> SeedResult:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("seed", help="Insert missing fictional catalog records and demo accounts.")
+    seed_command = commands.add_parser("seed", help="Insert fictional catalog and accounts.")
+    seed_command.add_argument("--demo", action="store_true", help="Also seed example reviews.")
     token_command = commands.add_parser("token", help="Rotate an active account's bearer token.")
     token_command.add_argument("email")
     args = parser.parse_args()
@@ -288,10 +290,13 @@ def main() -> None:
         if args.command == "seed":
             with factory.begin() as session:
                 result = seed_reference_data(session)
+                demos = seed_demo_submissions(session) if args.demo else 0
             print(
                 f"Published {result.product_revisions} product and "
                 f"{result.policy_revisions} policy revisions."
             )
+            if args.demo:
+                print(f"Created {demos} example submissions.")
         else:
             with factory.begin() as session:
                 token = rotate_token(session, args.email)

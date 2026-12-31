@@ -2,13 +2,16 @@
 
 Apply `npm run db -- upgrade head`, seed the fictional catalog with `npm run db:seed`, and set `DATABASE_URL` and `OPENAI_API_KEY` in the server environment or ignored root `.env`. The API and worker start together in `npm run dev` and `npm start`. The interactive contract is at `/api/docs` and the OpenAPI schema is at `/api/openapi.json`.
 
-Use an account-scoped `Authorization: Bearer <token>` header. Local operators issue tokens with `npm run db:token -- <email>`. PostgreSQL and OpenAI credentials stay server-side.
+Use an account-scoped `Authorization: Bearer <token>` header. Local operators issue tokens with `npm run db:token -- <email>`. PostgreSQL and OpenAI credentials stay server-side. With `CLEARPATH_DEMO_MODE=1`, the localhost demo UI gets the preset account list from `GET /api/auth/demo-profiles` and sends the selected ID in `X-ClearPath-Demo-Profile`. Demo requests use the same role and organization checks as bearer requests.
 
 ## Endpoints
 
 | Method and path | Access and response |
 | --- | --- |
 | `GET /api/products` | Authenticated accounts get current product options with `id`, `code`, `category`, and `name`. Use `id` in the submission form. |
+| `GET /api/submissions` | Reviewers get the queue with the latest version, attempt, finding severity, progress, decision, and ownership for each submission. |
+| `GET /api/submissions/{submission_id}` | Reviewers and the owning submitter organization get the latest version, campaign context, asset metadata, progress, and decision. Finding severity and count are withheld from submitters. |
+| `POST /api/versions/{version_id}/decisions` | Reviewer records an `approved`, `changes_requested`, or `escalated` outcome with a required `reason` and optional same-version `run_id`. Returns `201`. |
 | `POST /api/submissions` | Submitter uploads the first version and queues its first run. Returns `202`. |
 | `POST /api/submissions/{submission_id}/versions` | Submitter in the owning organization uploads a new immutable version and queues its first run. Returns `202`. |
 | `GET /api/versions/{version_id}/asset` | Owning submitter organization and reviewers can download the original bytes as an attachment. |

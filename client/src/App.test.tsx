@@ -2,33 +2,31 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { StaticRouter } from 'react-router-dom/server'
 import { describe, expect, it } from 'vitest'
 import { App } from './App'
+import { profileDestination, profileTools } from './profileNavigation'
 
-function renderRoute(path: string) {
-  return renderToStaticMarkup(<StaticRouter location={path}><App /></StaticRouter>)
-}
-
-describe('ClearPath routes', () => {
-  it.each([
-    ['/submit', 'Submission portal'],
-    ['/queue', 'Review queue'],
-    ['/reviews/CP-1048', 'Spring personal loan campaign'],
-    ['/policies', 'Policy library'],
-  ])('opens %s with an active navigation item', (path, title) => {
-    const markup = renderRoute(path)
-    expect(markup).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`))
-    expect(markup).toMatch(new RegExp(`<a (?=[^>]*href="${path}")(?=[^>]*aria-current="page")[^>]*>`))
+describe('ClearPath profile picker', () => {
+  it('renders a standalone home screen', () => {
+    const markup = renderToStaticMarkup(<StaticRouter location="/"><App /></StaticRouter>)
+    expect(markup).toMatch(/<h1[^>]*>Choose a demo profile<\/h1>/)
+    expect(markup).not.toContain('Main navigation')
+    expect(markup).not.toContain('<aside')
   })
 
-  it('opens a specific version and finding from the queue', () => {
-    const markup = renderRoute('/reviews/CP-1046')
-    expect(markup).toContain('Everyday Rewards launch')
-    expect(markup).toContain('Rewards exclusions missing')
-    expect(markup).not.toContain('Unsupported approval guarantee')
+  it('offers the policy reference to reviewers and policy administrators', () => {
+    expect(profileTools('reviewer').map(({ path }) => path)).toEqual(['/queue', '/policies'])
+    expect(profileDestination('reviewer')).toBe('/queue')
+    expect(profileDestination('reviewer', '/policies')).toBe('/policies')
+    expect(profileDestination('policy_admin', '/policies')).toBe('/policies')
+    expect(profileDestination('submitter', '/policies')).toBe('/submit')
   })
 
-  it('offers a way back to the queue for an unknown review', () => {
-    const markup = renderRoute('/reviews/unknown')
-    expect(markup).toContain('Review unavailable')
-    expect(markup).toContain('href="/queue">Back to review queue')
+  it('keeps valid deep links and sends unavailable routes to the selected role’s tool', () => {
+    const submission = '/reviews/7697e31c-d079-41f5-8db6-a16eb49fa3a2'
+    expect(profileDestination('submitter', submission)).toBe(submission)
+    expect(profileDestination('reviewer', '/queue?status=Approved')).toBe('/queue?status=Approved')
+    expect(profileDestination('submitter', '/queue')).toBe('/submit')
+    expect(profileDestination('reviewer', '/submit')).toBe('/queue')
+    expect(profileDestination('policy_admin', submission)).toBe('/policies')
+    expect(profileDestination('reviewer', '//example.test/queue')).toBe('/queue')
   })
 })

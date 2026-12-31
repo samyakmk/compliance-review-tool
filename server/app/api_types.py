@@ -1,17 +1,20 @@
 """Public data contracts for submissions and review execution."""
 
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models import (
     ApprovedCopy,
     ApprovedTerm,
     Category,
+    Channel,
     Disposition,
     Evidence,
     JsonObject,
+    OrganizationKind,
+    Outcome,
     PolicySnapshot,
     RunStatus,
     Severity,
@@ -29,6 +32,52 @@ class ProductOption(BaseModel):
     code: str
     category: Category
     name: str
+
+
+class SubmissionSummary(BaseModel):
+    id: UUID
+    product_id: UUID
+    product_name: str
+    organization_name: str
+    organization_kind: OrganizationKind
+    reviewer_name: str | None
+    due_on: date | None
+    version_id: UUID
+    version_number: int
+    title: str
+    channel: Channel
+    submitted_at: datetime
+    run_id: UUID | None
+    run_status: RunStatus | None
+    outcome: Outcome | None
+    completed_steps: int
+    total_steps: int = len(Stage)
+    finding_count: int
+    severity: Severity | None
+
+
+class SubmissionDetail(SubmissionSummary):
+    audience: str
+    campaign_context: JsonObject
+    filename: str
+    media_type: str
+    size_bytes: int
+    decision_reason: str | None
+    decided_at: datetime | None
+
+
+class DecisionInput(BaseModel):
+    outcome: Outcome
+    reason: str = Field(min_length=1, max_length=4000, pattern=r"^[^\x00]*$")
+    run_id: UUID | None = None
+
+
+class DecisionState(FromRecord):
+    id: UUID
+    outcome: Outcome
+    reason: str
+    created_at: datetime
+    version_id: UUID
 
 
 class ReviewAccepted(BaseModel):

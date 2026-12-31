@@ -6,8 +6,8 @@ from datetime import date
 from hashlib import sha256
 from uuid import UUID
 
-from sqlalchemy import Select, func, select
-from sqlalchemy.orm import Session, undefer
+from sqlalchemy import RowMapping, Select, case, func, select, true
+from sqlalchemy.orm import Session, aliased, undefer
 
 from app.auth import AccessDenied, MissingRecord, Principal, require_role
 from app.models import (
@@ -17,9 +17,17 @@ from app.models import (
     AuditAction,
     AuditEvent,
     Channel,
+    Decision,
+    Finding,
     JsonObject,
+    Organization,
     Product,
+    ProductRevision,
+    ReviewRun,
+    ReviewStep,
     Role,
+    Severity,
+    StepStatus,
     Submission,
     SubmissionVersion,
 )
@@ -70,6 +78,109 @@ def _submission_query(actor: Principal) -> Select[tuple[Submission]]:
 
 def list_submissions(session: Session, actor: Principal) -> list[Submission]:
     return list(session.scalars(_submission_query(actor).order_by(Submission.created_at.desc())))
+
+
+def submission_overview(
+    session: Session, actor: Principal, submission_id: UUID | None = None,
+) -> list[RowMapping]:
+    """Read the latest version, attempt and decision together in one database snapshot."""
+    scope = _submission_query(actor)
+    if submission_id is None:
+        require_role(actor, Role.REVIEWER)
+    else:
+        scope = scope.where(Submission.id == submission_id)
+
+    version = aliased(SubmissionVersion)
+    attempt = aliased(ReviewRun)
+    decision = aliased(Decision)
+    reviewer = aliased(Account)
+    latest_version = (
+        select(SubmissionVersion.id)
+        .where(SubmissionVersion.submission_id == Submission.id)
+        .order_by(SubmissionVersion.number.desc())
+        .limit(1)
+        .correlate(Submission)
+        .scalar_subquery()
+    )
+    latest_attempt = (
+        select(ReviewRun.id)
+        .where(ReviewRun.version_id == version.id)
+        .order_by(ReviewRun.attempt.desc())
+        .limit(1)
+        .correlate(version)
+        .scalar_subquery()
+    )
+    latest_decision = (
+        select(Decision.id)
+        .where(Decision.version_id == version.id)
+        .order_by(Decision.created_at.desc(), Decision.id.desc())
+        .limit(1)
+        .correlate(version)
+        .scalar_subquery()
+    )
+    current_product = (
+        select(ProductRevision.id)
+        .where(ProductRevision.product_id == Submission.product_id)
+        .order_by(ProductRevision.revision.desc())
+        .limit(1)
+        .correlate(Submission)
+        .scalar_subquery()
+    )
+    steps = (
+        select(func.count().label("completed_steps"))
+        .where(ReviewStep.run_id == attempt.id, ReviewStep.status == StepStatus.SUCCEEDED)
+        .correlate(attempt)
+        .lateral()
+    )
+    findings = (
+        select(
+            func.count().label("finding_count"),
+            func.max(case(
+                (Finding.severity == Severity.HIGH, 3),
+                (Finding.severity == Severity.MEDIUM, 2),
+                (Finding.severity == Severity.LOW, 1),
+            )).label("severity_rank"),
+        )
+        .where(Finding.run_id == attempt.id)
+        .correlate(attempt)
+        .lateral()
+    )
+    query = (
+        scope.with_only_columns(
+            Submission.id, Submission.product_id, ProductRevision.name.label("product_name"),
+            Organization.name.label("organization_name"),
+            Organization.kind.label("organization_kind"),
+            reviewer.display_name.label("reviewer_name"), Submission.due_on,
+            version.id.label("version_id"), version.number.label("version_number"),
+            version.title, version.channel, version.created_at.label("submitted_at"),
+            attempt.id.label("run_id"), attempt.status.label("run_status"),
+            decision.outcome, steps.c.completed_steps, findings.c.finding_count,
+            case(
+                (findings.c.severity_rank == 3, Severity.HIGH.value),
+                (findings.c.severity_rank == 2, Severity.MEDIUM.value),
+                (findings.c.severity_rank == 1, Severity.LOW.value),
+            ).label("severity"),
+        )
+        .select_from(Submission)
+        .join(version, version.id == latest_version)
+        .join(Organization, Organization.id == Submission.organization_id)
+        .outerjoin(reviewer, reviewer.id == Submission.reviewer_id)
+        .outerjoin(attempt, attempt.id == latest_attempt)
+        .join(ProductRevision, ProductRevision.id == func.coalesce(
+            attempt.product_revision_id, current_product,
+        ))
+        .outerjoin(decision, decision.id == latest_decision)
+        .join(steps, true())
+        .join(findings, true())
+        .order_by(version.created_at.desc(), Submission.id)
+    )
+    if submission_id is not None:
+        query = query.add_columns(
+            version.audience, version.campaign_context, Asset.filename, Asset.media_type,
+            Asset.size_bytes, decision.reason.label("decision_reason"),
+            decision.created_at.label("decided_at"),
+        ).join(Asset, Asset.id == version.asset_id)
+    return list(session.execute(query).mappings())
 
 
 def _submission(

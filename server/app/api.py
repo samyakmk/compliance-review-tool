@@ -26,7 +26,17 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 from starlette.types import Message
 
-from app.api_types import ExecutionDetail, ProductOption, Progress, ReviewAccepted, RunState
+from app.api_types import (
+    DecisionInput,
+    DecisionState,
+    ExecutionDetail,
+    ProductOption,
+    Progress,
+    ReviewAccepted,
+    RunState,
+    SubmissionDetail,
+    SubmissionSummary,
+)
 from app.auth import (
     AccessDenied,
     MissingRecord,
@@ -36,14 +46,36 @@ from app.auth import (
     require_role,
 )
 from app.catalog import current_products
-from app.data import Campaign, Upload, get_version, read_asset
+from app.data import Campaign, Upload, get_version, read_asset, submission_overview
 from app.db import get_session
+from app.demo_profiles import (
+    DEMO_PROFILES,
+    PROFILE_HEADER,
+    DemoProfile,
+    demo_access_enabled,
+    find_demo_account,
+)
 from app.engine.extract import SUPPORTED_TYPES
 from app.engine.types import ENGINE_VERSION
 from app.engine.worker import queue_revision, queue_submission
-from app.models import MAX_ASSET_BYTES, Channel, JsonObject, JsonValue, ReviewRun, Role
+from app.models import (
+    MAX_ASSET_BYTES,
+    Channel,
+    JsonObject,
+    JsonValue,
+    Organization,
+    OrganizationKind,
+    ReviewRun,
+    Role,
+)
 from app.review_requests import once, request_digest
-from app.reviews import list_review_progress, queue_review, read_review, review_progress
+from app.reviews import (
+    list_review_progress,
+    queue_review,
+    read_review,
+    record_decision,
+    review_progress,
+)
 
 router = APIRouter(prefix="/api")
 bearer = HTTPBearer(auto_error=False)
@@ -51,12 +83,16 @@ bearer = HTTPBearer(auto_error=False)
 DatabaseSession = Annotated[Session, Depends(get_session)]
 
 
-def require_token(
+def request_identity(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
-) -> str:
-    if credentials is None:
-        raise _unauthorized()
-    return credentials.credentials
+) -> str | DemoProfile:
+    if credentials is not None:
+        return credentials.credentials
+    profile = DEMO_PROFILES.get(request.headers.get(PROFILE_HEADER, ""))
+    if profile is not None and demo_access_enabled(request):
+        return profile
+    raise _unauthorized()
 
 
 def _unauthorized() -> HTTPException:
@@ -68,13 +104,19 @@ def _unauthorized() -> HTTPException:
 
 
 def current_actor(
-    token: Annotated[str, Depends(require_token)],
+    identity: Annotated[str | DemoProfile, Depends(request_identity)],
     session: DatabaseSession,
 ) -> Principal:
-    actor = authenticate(session, token)
-    if actor is None:
-        raise _unauthorized()
-    return actor
+    if isinstance(identity, str):
+        actor = authenticate(session, identity)
+        if actor is not None:
+            return actor
+    else:
+        account = find_demo_account(session, identity)
+        if account is not None:
+            return Principal.from_account(account)
+        raise HTTPException(401, "This demo profile is unavailable. Choose a profile from Home.")
+    raise _unauthorized()
 
 
 Actor = Annotated[Principal, Depends(current_actor)]
@@ -192,6 +234,48 @@ def products(_: Actor, session: DatabaseSession, response: Response) -> list[Pro
     ]
 
 
+@router.get("/submissions", tags=["submissions"])
+def review_queue(
+    actor: Actor, session: DatabaseSession, response: Response,
+) -> list[SubmissionSummary]:
+    response.headers["Cache-Control"] = "private, no-store"
+    with review_errors():
+        return [
+            SubmissionSummary.model_validate(record)
+            for record in submission_overview(session, actor)
+        ]
+
+
+@router.get("/submissions/{submission_id}", tags=["submissions"])
+def submission_detail(
+    submission_id: UUID, actor: Actor, session: DatabaseSession, response: Response,
+) -> SubmissionDetail:
+    response.headers["Cache-Control"] = "private, no-store"
+    with review_errors():
+        records = submission_overview(session, actor, submission_id)
+        if not records:
+            raise MissingRecord("Submission not found.")
+        detail = SubmissionDetail.model_validate(records[0])
+        if actor.role == Role.SUBMITTER:
+            return detail.model_copy(update={"severity": None, "finding_count": 0})
+        return detail
+
+
+@router.post("/versions/{version_id}/decisions", status_code=201, tags=["reviews"])
+def decide(
+    version_id: UUID, decision: DecisionInput, actor: Actor,
+    session: DatabaseSession, response: Response,
+) -> DecisionState:
+    response.headers["Cache-Control"] = "private, no-store"
+    with review_errors():
+        result = DecisionState.model_validate(record_decision(
+            session, actor, version_id, decision.outcome, decision.reason.strip(),
+            run_id=decision.run_id,
+        ))
+        session.commit()
+        return result
+
+
 @uploads.post("/submissions", status_code=202, tags=["submissions"])
 def submit(
     actor: Actor,
@@ -290,16 +374,51 @@ def execution(
 router.include_router(uploads)
 
 
+class DemoProfileOption(BaseModel):
+    id: str
+    display_name: str
+    role: Role
+    organization_name: str | None
+
+
+def require_demo_access(request: Request) -> None:
+    if not demo_access_enabled(request):
+        raise HTTPException(404, "Demo profiles are unavailable.")
+
+
+@router.get("/auth/demo-profiles", tags=["auth"], dependencies=[Depends(require_demo_access)])
+def demo_profiles(session: DatabaseSession, response: Response) -> list[DemoProfileOption]:
+    response.headers["Cache-Control"] = "no-store"
+    profiles = []
+    for key, profile in DEMO_PROFILES.items():
+        account = find_demo_account(session, profile)
+        if account is None:
+            continue
+        organization = (
+            session.get(Organization, account.organization_id) if account.organization_id else None
+        )
+        profiles.append(DemoProfileOption(
+            id=key, display_name=account.display_name, role=account.role,
+            organization_name=organization.name if organization else None,
+        ))
+    return profiles
+
+
 class AccountIdentity(BaseModel):
     id: UUID
     email: str
     display_name: str
     role: Role
     organization_id: UUID | None
+    organization_name: str | None
+    organization_kind: OrganizationKind | None
 
 
 @router.get("/auth/me", tags=["auth"])
-def who_am_i(actor: Actor, response: Response) -> AccountIdentity:
+def who_am_i(actor: Actor, session: DatabaseSession, response: Response) -> AccountIdentity:
+    organization = (
+        session.get(Organization, actor.organization_id) if actor.organization_id else None
+    )
     response.headers["Cache-Control"] = "private, no-store"
     return AccountIdentity(
         id=actor.id,
@@ -307,6 +426,8 @@ def who_am_i(actor: Actor, response: Response) -> AccountIdentity:
         display_name=actor.display_name,
         role=actor.role,
         organization_id=actor.organization_id,
+        organization_name=organization.name if organization else None,
+        organization_kind=organization.kind if organization else None,
     )
 
 
