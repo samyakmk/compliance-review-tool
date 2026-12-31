@@ -1,0 +1,1 @@
+"""ClearPath's FastAPI application."""
