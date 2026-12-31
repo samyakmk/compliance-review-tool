@@ -230,8 +230,11 @@ def queue_submission(
 
 def queue_revision(
     session: Session, actor: Principal, submission_id: UUID, campaign: Campaign, upload: Upload,
+    *, base_version_id: UUID | None = None,
 ) -> tuple[SubmissionVersion, ReviewRun]:
-    version = revise_submission(session, actor, submission_id, campaign, upload)
+    version = revise_submission(
+        session, actor, submission_id, campaign, upload, base_version_id=base_version_id,
+    )
     return version, queue_initial_review(session, actor, version.id, engine_version=ENGINE_VERSION)
 
 

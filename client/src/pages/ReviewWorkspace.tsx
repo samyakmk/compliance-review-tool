@@ -1,18 +1,21 @@
-import { ArrowLeft, ArrowRight, BookOpen, ClipboardList, FileCheck2, FileText, History, ListChecks, RefreshCw, ScanLine } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, BookOpen, ClipboardList, FileCheck2, FileText, GitCompare, History, ListChecks, RefreshCw, ScanLine } from 'lucide-react'
+import { useReducer, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import {
-  api, ApiError, type Evidence, type Execution, type ReviewAccepted, type Run, type SubmissionDetail,
+  api, ApiError, type Evidence, type Execution, type Run, type SubmissionDetail,
 } from '../api'
 import { RequestError } from '../components/RequestError'
 import { ProgressMeter, runLabels, SubmissionProgress } from '../components/ReviewProgress'
-import { channelNames, formatDate, formatSize, ReviewStatus } from '../components/ReviewStatus'
+import { channelNames, formatDate, formatSize, ReviewStatus, submissionStatus } from '../components/ReviewStatus'
 import { useSession } from '../components/Session'
 import { AssetPreview } from '../components/review/AssetPreview'
 import { ReviewExecution } from '../components/review/ReviewExecution'
 import { ReviewFindings } from '../components/review/ReviewFindings'
 import { ReviewRequirements } from '../components/review/ReviewRequirements'
 import { DecisionRecord, ReviewerDecision } from '../components/review/ReviewerDecision'
+import { RevisionUpload } from '../components/review/RevisionUpload'
+import { SubmissionAudit } from '../components/review/SubmissionAudit'
+import { VersionComparison } from '../components/review/VersionComparison'
 import { fieldName, formatTimestamp } from '../components/review/reviewDetails'
 import { useResource } from '../useResource'
 
@@ -24,9 +27,25 @@ export function ReviewWorkspace() {
   const returnTo = location.state?.returnTo
   const queuePath = typeof returnTo === 'string' && returnTo.startsWith('/queue?') ? returnTo : '/queue'
   const validId = submissionId && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(submissionId)
-  const { data, error, refresh } = useResource<SubmissionDetail>(
-    profileId, validId ? `/api/submissions/${submissionId}` : null, 3500,
+  const { data: versions, error, refresh } = useResource<SubmissionDetail[]>(
+    profileId, validId ? `/api/submissions/${submissionId}/versions` : null, 3500,
   )
+  const [data, ...earlier] = versions ?? []
+  const [selection, setSelection] = useState<{ submissionId: string; versionId: string }>()
+  const [comparisonOpen, setComparisonOpen] = useState(false)
+  const [auditOpen, setAuditOpen] = useState(false)
+  const [auditRevision, refreshAudit] = useReducer((revision: number) => revision + 1, 0)
+  const [uploadedTo, setUploadedTo] = useState<string>()
+
+  const selected = (selection && selection.submissionId === data?.id
+    ? earlier.find(({ version_id }) => version_id === selection.versionId) : undefined) ?? data
+  const isLatest = selected?.version_id === data?.version_id
+
+  function refreshAll() {
+    refresh()
+    refreshAudit()
+  }
+
   const title = reviewer ? 'Review workspace' : 'Submission status'
   const unavailable = !validId || (error instanceof ApiError && error.status === 404)
 
@@ -44,24 +63,53 @@ export function ReviewWorkspace() {
           <h1 className="page-title">{reviewer ? 'Review unavailable' : 'Submission unavailable'}</h1>
           <p className="mt-3 text-sm text-muted">This submission could not be found for your account.</p>
         </div>
-      ) : !data ? (
+      ) : !data || !selected ? (
         <div className="panel p-5 sm:p-7">
           <h1 className="page-title mb-4">{title}</h1>
           {error !== undefined ? <RequestError error={error} retry={refresh} /> : <p role="status" className="text-sm text-muted">Loading submission…</p>}
         </div>
       ) : (
         <>
-          <SubmissionHeader submission={data} reviewer={reviewer} />
+          <SubmissionHeader submission={selected} reviewer={reviewer} latest={isLatest} />
           {error !== undefined && <div className="mb-4"><RequestError error={error} retry={refresh} /></div>}
-          {reviewer ? <ReviewerWorkspace key={data.version_id} submission={data} refresh={refresh} />
-            : <SubmitterStatus key={data.version_id} submission={data} />}
+          {(reviewer || earlier.length > 0) && <section className="panel mb-5 flex flex-wrap items-end gap-3 p-4 sm:px-5" aria-label="Version history">
+            <label className="field-label max-w-full sm:min-w-64">
+              Submission version
+              <select className="field" value={isLatest ? '' : selected.version_id}
+                onChange={(event) => setSelection({ submissionId: data.id, versionId: event.target.value })}>
+                <option value="">Version {data.version_number} · Latest · {submissionStatus(data)}</option>
+                {earlier.map((item) => <option key={item.version_id} value={item.version_id}>
+                  Version {item.version_number} · {submissionStatus(item)}
+                </option>)}
+              </select>
+            </label>
+            {reviewer && earlier.length > 0 && <button type="button" className="button" aria-expanded={comparisonOpen}
+              aria-controls="version-comparison-panel" onClick={() => setComparisonOpen(!comparisonOpen)}>
+              <GitCompare size={16} aria-hidden="true" /> Compare versions
+            </button>}
+            {reviewer && <button type="button" className="button" aria-expanded={auditOpen} aria-controls="submission-audit-panel"
+              onClick={() => setAuditOpen(!auditOpen)}><History size={16} aria-hidden="true" /> Audit trail</button>}
+          </section>}
+          {reviewer && <div id="version-comparison-panel" hidden={!comparisonOpen}>
+            {comparisonOpen && earlier.length > 0 && <VersionComparison key={data.id} versions={[data, ...earlier]} latest={data} revision={auditRevision} />}
+          </div>}
+          {reviewer && <div id="submission-audit-panel" hidden={!auditOpen}>
+            {auditOpen && <SubmissionAudit submissionId={data.id} revision={auditRevision} />}
+          </div>}
+          {!reviewer && uploadedTo === data.id && isLatest &&
+            <p className="mb-5 rounded-lg bg-brand-50 p-3 text-sm font-extrabold text-brand-800" role="status">Revision received. Automated checks were queued.</p>}
+          {reviewer ? <ReviewerWorkspace key={selected.version_id} submission={selected} refresh={refreshAll} latestVersion={isLatest} />
+            : <SubmitterStatus key={selected.version_id} submission={selected} latest={isLatest} refresh={refreshAll}
+              onUploaded={() => { setUploadedTo(data.id); refreshAll() }} />}
         </>
       )}
     </div>
   )
 }
 
-function SubmissionHeader({ submission, reviewer }: { submission: SubmissionDetail; reviewer: boolean }) {
+function SubmissionHeader({ submission, reviewer, latest }: {
+  submission: SubmissionDetail; reviewer: boolean; latest: boolean
+}) {
   return (
     <header className="workspace-header">
       <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-4">
@@ -73,7 +121,7 @@ function SubmissionHeader({ submission, reviewer }: { submission: SubmissionDeta
           <h1 className="page-title break-words">{submission.title}</h1>
         </div>
         {reviewer && <a href="#review-decision" className="button button-primary">
-          <FileCheck2 size={16} aria-hidden="true" /> {submission.outcome ? 'View decision' : 'Make a decision'}
+          <FileCheck2 size={16} aria-hidden="true" /> {submission.outcome || !latest ? 'View decision' : 'Make a decision'}
           <ArrowRight size={15} aria-hidden="true" />
         </a>}
       </div>
@@ -126,7 +174,9 @@ function CampaignContext({ submission, assetExpanded, toggleAsset }: {
   )
 }
 
-function SubmitterStatus({ submission }: { submission: SubmissionDetail }) {
+function SubmitterStatus({ submission, latest, onUploaded, refresh }: {
+  submission: SubmissionDetail; latest: boolean; onUploaded: () => void; refresh: () => void
+}) {
   const [assetExpanded, setAssetExpanded] = useState(false)
   return (
     <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
@@ -148,6 +198,7 @@ function SubmitterStatus({ submission }: { submission: SubmissionDetail }) {
           </header>
           <div className="p-4 sm:p-5"><DecisionRecord submission={submission} /></div>
         </section>
+        {latest && <RevisionUpload submission={submission} onUploaded={onUploaded} refresh={refresh} />}
       </div>
       <div className="min-w-0 space-y-5">
         <CampaignContext submission={submission} assetExpanded={assetExpanded} toggleAsset={() => setAssetExpanded(!assetExpanded)} />
@@ -159,7 +210,9 @@ function SubmitterStatus({ submission }: { submission: SubmissionDetail }) {
   )
 }
 
-function ReviewerWorkspace({ submission, refresh }: { submission: SubmissionDetail; refresh: () => void }) {
+function ReviewerWorkspace({ submission, refresh, latestVersion }: {
+  submission: SubmissionDetail; refresh: () => void; latestVersion: boolean
+}) {
   const { profileId } = useSession()
   const [view, setView] = useState<'findings' | 'history' | 'requirements'>('findings')
   const [olderAttempt, setOlderAttempt] = useState('')
@@ -167,7 +220,7 @@ function ReviewerWorkspace({ submission, refresh }: { submission: SubmissionDeta
   const [evidence, setEvidence] = useState<Evidence>()
   const [rerunError, setRerunError] = useState<unknown>()
   const [rerunning, setRerunning] = useState(false)
-  const [queued, setQueued] = useState<{ id: string; replaces: string | null }>()
+  const [queued, setQueued] = useState(false)
   const rerunKey = useRef<string | undefined>(undefined)
   const rerunInFlight = useRef(false)
   const previewRef = useRef<HTMLElement>(null)
@@ -176,9 +229,8 @@ function ReviewerWorkspace({ submission, refresh }: { submission: SubmissionDeta
   const evidenceTrigger = useRef<HTMLButtonElement>(null)
 
   const base = `/api/versions/${submission.version_id}/reviews`
-  const awaiting = queued?.replaces === submission.run_id ? queued : undefined
-  const runId = awaiting?.id ?? submission.run_id
-  const status = awaiting ? 'queued' : submission.run_status
+  const runId = submission.run_id
+  const status = submission.run_status
   const active = status === 'queued' || status === 'running'
   const latest = useResource<Execution>(profileId, runId ? `${base}/${runId}` : null, active ? 1750 : 0)
   const history = useResource<Run[]>(profileId, runId ? base : null, 3500)
@@ -216,12 +268,13 @@ function ReviewerWorkspace({ submission, refresh }: { submission: SubmissionDeta
     rerunKey.current ??= crypto.randomUUID()
     setRerunError(undefined)
     setRerunning(true)
+    setQueued(false)
     try {
-      const accepted = await api<ReviewAccepted>(profileId, base, {
+      await api(profileId, base, {
         method: 'POST', headers: { 'Idempotency-Key': rerunKey.current },
       })
       rerunKey.current = undefined
-      if (accepted.run_id !== submission.run_id) setQueued({ id: accepted.run_id, replaces: submission.run_id })
+      setQueued(true)
       setOlderAttempt('')
       setStage(null)
       history.refresh()
@@ -255,8 +308,9 @@ function ReviewerWorkspace({ submission, refresh }: { submission: SubmissionDeta
             </button>
           </header>
           <div className="space-y-3 border-b border-line px-4 py-3 sm:px-5">
-            <ProgressMeter status={status} completed={awaiting ? 0 : submission.completed_steps} total={submission.total_steps} />
+            <ProgressMeter status={status} completed={submission.completed_steps} total={submission.total_steps} />
             {historical && <p className="text-xs font-semibold text-muted">Progress reflects the latest attempt.</p>}
+            {queued && <p className="text-xs font-bold text-brand-800" role="status">Rerun queued.</p>}
             {rerunError !== undefined && <RequestError error={rerunError} />}
             {history.error !== undefined && <RequestError error={history.error} retry={history.refresh} />}
             {previous.length > 0 && (
@@ -273,7 +327,7 @@ function ReviewerWorkspace({ submission, refresh }: { submission: SubmissionDeta
           <div aria-label="Automated review view" role="group" className="flex flex-wrap gap-x-5 border-b border-line bg-slate-50/60 px-4 sm:px-5">
             <button type="button" className="view-tab" aria-pressed={view === 'findings'} aria-controls="findings-view" onClick={() => setView('findings')}>
               <ListChecks size={16} aria-hidden="true" /> Findings
-              <span className="pill border border-line bg-white text-muted">{analysis?.findings.length ?? (historical || awaiting ? '–' : submission.finding_count)}</span>
+              <span className="pill border border-line bg-white text-muted">{analysis?.findings.length ?? (historical ? '–' : submission.finding_count)}</span>
             </button>
             <button type="button" ref={historyTab} className="view-tab" aria-pressed={view === 'history'} aria-controls="history-view" onClick={() => setView('history')}>
               <History size={16} aria-hidden="true" /> Execution history
@@ -284,7 +338,8 @@ function ReviewerWorkspace({ submission, refresh }: { submission: SubmissionDeta
           </div>
           {selection.error !== undefined && <div className="px-4 pt-4 sm:px-5"><RequestError error={selection.error} retry={selection.refresh} /></div>}
           <div id="findings-view" hidden={view !== 'findings'} className="p-4 sm:p-5">
-            {analysis ? <ReviewFindings key={analysis.run.id} execution={analysis} onLocate={locate} onOpenStage={openStage} />
+            {analysis ? <ReviewFindings key={analysis.run.id} execution={analysis} versionId={submission.version_id}
+              onLocate={locate} onOpenStage={openStage} refresh={() => { selection.refresh(); refresh() }} />
               : <ExecutionPlaceholder runId={selectedRunId} error={selection.error} />}
           </div>
           <div id="requirements-view" hidden={view !== 'requirements'} className="p-4 sm:p-5">
@@ -297,7 +352,7 @@ function ReviewerWorkspace({ submission, refresh }: { submission: SubmissionDeta
               : <ExecutionPlaceholder runId={selectedRunId} error={selection.error} />)}
           </div>
         </section>
-        <ReviewerDecision submission={submission} runId={selectedRunId} attempt={analysis?.run.attempt} refresh={refresh} />
+        <ReviewerDecision submission={submission} runId={selectedRunId} attempt={analysis?.run.attempt} refresh={refresh} canDecide={latestVersion} />
       </div>
     </div>
   )

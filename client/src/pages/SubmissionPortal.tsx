@@ -1,37 +1,14 @@
-import { CheckCircle2, ChevronRight, FileText, Send, UploadCloud } from 'lucide-react'
+import { CheckCircle2, ChevronRight, Send, UploadCloud } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { api, reviewPath, type Product, type Progress, type ReviewAccepted, type Run } from '../api'
+import { AssetUploadField, prepareAsset } from '../components/AssetUploadField'
 import { PageHeading } from '../components/PageHeading'
 import { RequestError } from '../components/RequestError'
 import { SubmissionProgress } from '../components/ReviewProgress'
-import { channelNames, formatSize } from '../components/ReviewStatus'
+import { channelNames } from '../components/ReviewStatus'
 import { useSession } from '../components/Session'
 import { useResource } from '../useResource'
-
-const types = {
-  pdf: 'application/pdf',
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  txt: 'text/plain',
-} as const
-
-function mediaType(file: File) {
-  const extension = file.name.split('.').at(-1)?.toLowerCase()
-  const browserType = file.type.toLowerCase()
-  if (Object.values(types).some((allowed) => allowed === browserType)) return browserType
-  if (browserType && browserType !== 'application/octet-stream') return undefined
-  if (extension && Object.hasOwn(types, extension)) return types[extension as keyof typeof types]
-}
-
-function validateFile(file: File | undefined) {
-  if (!file) return 'Choose an asset to submit.'
-  if (!file.size) return 'The file is empty. Choose a file with content.'
-  if (file.size > 5 * 1024 * 1024) return 'The file exceeds the 5 MiB limit.'
-  if (file.name.length > 255 || /[/\\]/.test(file.name)) return 'Choose a file with a valid filename of up to 255 characters.'
-  if (!mediaType(file)) return 'Choose a PDF, PNG, JPEG or UTF-8 plain text file.'
-}
 
 export function SubmissionPortal() {
   return (
@@ -45,8 +22,6 @@ export function SubmissionPortal() {
 function SubmissionForm() {
   const { profileId, account } = useSession()
   const products = useResource<Product[]>(profileId, '/api/products')
-  const [file, setFile] = useState<File>()
-  const [fileError, setFileError] = useState<string>()
   const [uploadError, setUploadError] = useState<unknown>()
   const [uploading, setUploading] = useState(false)
   const [receipt, setReceipt] = useState<{ accepted: ReviewAccepted; title: string }>()
@@ -59,23 +34,20 @@ function SubmissionForm() {
     const form = new FormData(event.currentTarget)
     const title = String(form.get('title') ?? '').trim()
     const purpose = String(form.get('purpose') ?? '').trim()
-    const uploadType = file && mediaType(file)
-    const validation = validateFile(file)
-    setFileError(validation)
-    if (validation || !file || !uploadType || !title || !purpose) return
+    if (!title || !purpose) return
 
     form.set('title', title)
     form.set('audience', String(form.get('audience') ?? '').trim())
     form.set('context', JSON.stringify({ purpose }))
     form.delete('purpose')
     if (!form.get('due_on')) form.delete('due_on')
-    if (file.type !== uploadType) form.set('file', file.slice(0, file.size, uploadType), file.name)
 
     pendingKey.current ??= crypto.randomUUID()
     inFlight.current = true
     setUploading(true)
     setUploadError(undefined)
     try {
+      prepareAsset(form)
       const accepted = await api<ReviewAccepted>(profileId, '/api/submissions', {
         method: 'POST',
         body: form,
@@ -83,7 +55,6 @@ function SubmissionForm() {
       })
       setReceipt({ accepted, title })
       pendingKey.current = undefined
-      setFile(undefined)
     } catch (error) {
       setUploadError(error)
     } finally {
@@ -142,30 +113,12 @@ function SubmissionForm() {
             <textarea name="purpose" className="field min-h-[90px] resize-y" placeholder="Where will the asset appear, and what action should customers take?" required maxLength={2000}
               onChange={(event) => event.target.setCustomValidity(event.target.value.trim() ? '' : 'Enter the campaign purpose.')} />
           </label>
-          <div className="rounded-lg border border-dashed border-slate-300 bg-canvas p-4 sm:col-span-2">
-            <label className="field-label">
-              Marketing asset
-              <input name="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.txt,application/pdf,image/png,image/jpeg,text/plain" required
-                aria-describedby="upload-help" aria-invalid={Boolean(fileError)}
-                className="field file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-2.5 file:py-1 file:font-bold file:text-brand-800"
-                onChange={(event) => {
-                  const selected = event.target.files?.[0]
-                  setFile(selected)
-                  setFileError(selected ? validateFile(selected) : undefined)
-                }} />
-            </label>
-            <p id="upload-help" className="mt-2 text-xs text-muted">One PDF, PNG, JPEG or UTF-8 text file, up to 5 MiB.</p>
-            {fileError ? <p className="mt-2 text-sm font-semibold text-rose-800" role="alert">{fileError}</p> : file && (
-              <p className="mt-3 flex items-center gap-2 break-all text-sm font-bold text-brand-800" role="status">
-                <FileText size={16} className="shrink-0" aria-hidden="true" /> {file.name} · {formatSize(file.size)} · Ready to upload
-              </p>
-            )}
-          </div>
+          <div className="sm:col-span-2"><AssetUploadField /></div>
         </fieldset>
         <footer className="space-y-3 border-t border-line px-4 py-4 sm:px-6">
           {uploadError !== undefined && <RequestError error={uploadError} />}
           <div className="flex flex-wrap items-center gap-3">
-            <button type="submit" className="button button-primary" disabled={uploading || !products.data?.length || Boolean(fileError)}>
+            <button type="submit" className="button button-primary" disabled={uploading || !products.data?.length}>
               <Send size={16} aria-hidden="true" /> {uploading ? 'Uploading…' : 'Submit for review'}
             </button>
             {uploading && <p className="text-sm text-muted" role="status">Saving the asset and starting automated checks.</p>}

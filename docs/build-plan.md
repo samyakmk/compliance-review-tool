@@ -45,10 +45,12 @@ Four primary screens:
 
 ## 5. Complete the review lifecycle
 
-- Approve, request changes, or escalate.
-- Allow reviewers to override findings and rerun checks.
-- Accept revised submissions and compare versions.
-- Maintain version-specific approvals and an audit trail.
+- Reviewers can approve, request changes with rationale, or escalate the current version.
+- Reviewers can dismiss or reinstate findings and queue a new review attempt.
+- Submitters can read version feedback and upload revised creative from submission status. Uploads queue automated checks, and reviewers can compare original assets, extracted copy and completed findings across versions.
+- Version history retains earlier decisions, review runs and overrides. A reviewer-only audit trail shows who acted, when, and the recorded rationale.
+
+See the [profile-switch walkthrough](../README.md#try-the-submission-and-review-workflow) and [review API contracts](review-api.md).
 
 ## 6. Verify, demonstrate and deploy
 

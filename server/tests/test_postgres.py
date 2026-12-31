@@ -990,3 +990,178 @@ async def test_local_demo_profiles_use_seeded_account_permissions(
         assert (await client.get(
             "/api/submissions", headers=_bearer(reviewer_token),
         )).status_code == 200
+
+
+@pytest.mark.anyio
+async def test_demo_revision_decision_and_override_lifecycle(
+    postgres: tuple[sessionmaker[Session], Config], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    factory, _ = postgres
+    form, tokens = _submission_form(factory)
+    monkeypatch.setenv("CLEARPATH_DEMO_MODE", "1")
+    header = "X-ClearPath-Demo-Profile"
+    submitter = {header: "submitter"}
+    reviewer = {header: "reviewer"}
+    admin = {header: "policy-admin"}
+    original = b"Borrow up to $70,000. Check my rate."
+    updated = b"Loans are subject to eligibility and credit approval. Check my rate."
+    model = ScriptedModel({
+        "issues": [], "policy_assessments": [], "disclosure_assessments": [],
+    })
+
+    def files(content: bytes) -> dict[str, tuple[str, bytes, str]]:
+        return {"file": ("campaign.txt", content, "text/plain")}
+
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app()), base_url="http://localhost",
+    ) as client:
+        response = await client.post(
+            "/api/submissions", headers={**submitter, "Idempotency-Key": "submit"},
+            data=form, files=files(original),
+        )
+        assert response.status_code == 202
+        first = response.json()
+        path = f"/api/submissions/{first['submission_id']}"
+        versions = f"{path}/versions"
+        audit = f"{path}/audit"
+        v1 = f"/api/versions/{first['version_id']}"
+        first_run = f"{v1}/reviews/{first['run_id']}"
+        assert process_next_review(factory, model=model)
+        execution = (await client.get(first_run, headers=reviewer)).json()
+        assert execution["run"]["status"] == "succeeded"
+        finding = execution["findings"][0]
+        override_url = f"{v1}/findings/{finding['id']}/overrides"
+        override = {
+            "disposition": "dismissed", "reason": "Displayed only in the internal mockup.",
+            "expected_override_id": None,
+        }
+        override_key = {"Idempotency-Key": "dismiss"}
+        for actor in (submitter, admin):
+            assert (await client.post(
+                override_url, headers={**actor, **override_key}, json=override,
+            )).status_code == 403
+            assert (await client.get(audit, headers=actor)).status_code == 403
+        assert (await client.get(versions, headers=admin)).status_code == 403
+        assert (await client.get(
+            versions, headers=_bearer(tokens[AFFILIATE]),
+        )).status_code == 404
+        assert (await client.post(
+            override_url, headers={**reviewer, **override_key},
+            json={**override, "disposition": "reinstated"},
+        )).status_code == 409
+        response = await client.post(
+            override_url, headers={**reviewer, **override_key}, json=override,
+        )
+        assert response.status_code == 201
+        dismissed = response.json()
+        assert (await client.post(
+            override_url, headers={**reviewer, **override_key}, json=override,
+        )).json() == dismissed
+        assert (await client.post(
+            override_url, headers={**reviewer, **override_key}, json={**override, "reason": "New"},
+        )).status_code == 409
+        reinstated = await client.post(
+            override_url, headers={**reviewer, "Idempotency-Key": "reinstate"},
+            json={"disposition": "reinstated", "reason": "The amount is in the customer copy.",
+                  "expected_override_id": dismissed["id"]},
+        )
+        assert reinstated.status_code == 201
+
+        rerun_key = {**reviewer, "Idempotency-Key": "rerun"}
+        rerun = await client.post(f"{v1}/reviews", headers=rerun_key)
+        assert rerun.status_code == 202
+        assert (await client.post(f"{v1}/reviews", headers=rerun_key)).json() == rerun.json()
+        assert process_next_review(factory, model=model)
+        preserved = (await client.get(first_run, headers=reviewer)).json()
+        assert preserved["findings"] == execution["findings"]
+        assert preserved["overrides"] == [dismissed, reinstated.json()]
+
+        escalated = await client.post(
+            f"{v1}/decisions", headers={**reviewer, "Idempotency-Key": "escalate"},
+            json={"outcome": "escalated", "reason": "Confirm the product ceiling with Legal.",
+                  "expected_decision_id": None, "run_id": rerun.json()["run_id"]},
+        )
+        assert escalated.status_code == 201
+        reason = "Remove the $70,000 claim from the first line and add the eligibility disclosure."
+        change = {
+            "outcome": "changes_requested", "reason": reason,
+            "expected_decision_id": escalated.json()["id"], "run_id": rerun.json()["run_id"],
+        }
+        key = {**reviewer, "Idempotency-Key": "changes"}
+        writes = await asyncio.gather(*(
+            client.post(f"{v1}/decisions", headers=key, json=change) for _ in range(2)
+        ))
+        assert [item.status_code for item in writes] == [201, 201]
+        assert writes[0].json() == writes[1].json()
+        assert (await client.post(
+            f"{v1}/decisions", headers={**reviewer, "Idempotency-Key": "stale"}, json=change,
+        )).status_code == 409
+        feedback = (await client.get(path, headers=submitter)).json()
+        assert feedback["outcome"] == "changes_requested" and feedback["decision_reason"] == reason
+
+        revision = {
+            key: value for key, value in form.items() if key not in {"product_id", "due_on"}
+        }
+        revision["base_version_id"] = first["version_id"]
+        for actor, status in ((reviewer, 403), (admin, 403), (_bearer(tokens[AFFILIATE]), 404)):
+            assert (await client.post(
+                versions, headers={**actor, "Idempotency-Key": "revise"},
+                data=revision, files=files(updated),
+            )).status_code == status
+        revisions = await asyncio.gather(*(
+            client.post(
+                versions, headers={**submitter, "Idempotency-Key": revision_key},
+                data=revision, files=files(updated),
+            )
+            for revision_key in ("revise-1", "revise-2")
+        ))
+        assert sorted(item.status_code for item in revisions) == [202, 409]
+        winner = 0 if revisions[0].status_code == 202 else 1
+        second = revisions[winner].json()
+        replay = await client.post(
+            versions, headers={**submitter, "Idempotency-Key": f"revise-{winner + 1}"},
+            data=revision, files=files(updated),
+        )
+        assert replay.json() == second
+
+        assert second["run_status"] == "queued"
+        assert process_next_review(factory, model=model)
+        v2 = f"/api/versions/{second['version_id']}"
+        latest_run = (await client.get(f"{v2}/reviews/{second['run_id']}", headers=reviewer)).json()
+        assert latest_run["run"]["status"] == "succeeded" and latest_run["findings"] == []
+        assert (await client.get(f"{v1}/asset", headers=submitter)).content == original
+        assert (await client.get(f"{v2}/asset", headers=submitter)).content == updated
+        history = (await client.get(versions, headers=submitter)).json()
+        assert [item["version_number"] for item in history] == [2, 1]
+        assert [item["outcome"] for item in history] == [None, "changes_requested"]
+        assert all(item["severity"] is None and item["finding_count"] == 0 for item in history)
+
+        approval = {
+            "outcome": "approved", "reason": "The new creative uses the current approved terms.",
+            "expected_decision_id": None, "run_id": second["run_id"],
+        }
+        assert (await client.post(
+            f"{v1}/decisions", headers={**reviewer, "Idempotency-Key": "obsolete"},
+            json={**approval, "run_id": first["run_id"]},
+        )).status_code == 409
+        assert (await client.post(
+            f"{v2}/decisions", headers={**reviewer, "Idempotency-Key": "approve"}, json=approval,
+        )).status_code == 201
+        history = (await client.get(versions, headers=reviewer)).json()
+        assert [item["outcome"] for item in history] == ["approved", "changes_requested"]
+        assert history[1]["asset_sha256"] != history[0]["asset_sha256"]
+        assert (await client.get(path, headers=submitter)).json()["outcome"] == "approved"
+
+        entries = (await client.get(audit, headers=reviewer)).json()
+        assert [item["created_at"] for item in entries] == sorted(
+            item["created_at"] for item in entries
+        )
+        assert [item["version_number"] for item in entries if item["action"] ==
+                "version_submitted"] == [1, 2]
+        decisions = [item for item in entries if item["action"] == "decision_recorded"]
+        assert [item["details"]["outcome"] for item in decisions] == [
+            "escalated", "changes_requested", "approved",
+        ]
+        assert decisions[1]["actor_name"] == "Morgan Ellis"
+        assert decisions[1]["details"]["reason"] == reason
+        assert any(item["details"].get("reason") == override["reason"] for item in entries)

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import Select, func, select
@@ -9,8 +10,9 @@ from sqlalchemy.orm import Session, defer
 
 from app.auth import MissingRecord, Principal, StateConflict, require_role
 from app.catalog import review_catalog
-from app.data import audit, get_version
+from app.data import audit, get_version, lock_current_version
 from app.models import (
+    Account,
     AuditAction,
     AuditEvent,
     Decision,
@@ -257,6 +259,24 @@ def list_audit(session: Session, actor: Principal, version_id: UUID) -> list[Aud
     )
 
 
+def submission_audit(
+    session: Session, actor: Principal, submission_id: UUID,
+) -> list[tuple[AuditEvent, UUID, int, str | None]]:
+    require_role(actor, Role.REVIEWER)
+    if session.get(Submission, submission_id) is None:
+        raise MissingRecord("Submission not found.")
+    return [
+        (event, version_id, number, name)
+        for event, version_id, number, name in session.execute(
+            select(AuditEvent, SubmissionVersion.id, SubmissionVersion.number, Account.display_name)
+            .join(SubmissionVersion, SubmissionVersion.id == AuditEvent.version_id)
+            .outerjoin(Account, Account.id == AuditEvent.actor_id)
+            .where(SubmissionVersion.submission_id == submission_id)
+            .order_by(AuditEvent.created_at, AuditEvent.id)
+        )
+    ]
+
+
 def record_decision(
     session: Session,
     actor: Principal,
@@ -265,13 +285,21 @@ def record_decision(
     reason: str,
     *,
     run_id: UUID | None = None,
+    expected_decision_id: UUID | None | Literal[False] = False,
 ) -> Decision:
     require_role(actor, Role.REVIEWER)
-    get_version(session, actor, version_id)
+    lock_current_version(session, actor, version_id)
     if not reason.strip():
         raise ValueError("A decision requires a reason.")
     if run_id is not None:
         _review_for_version(session, version_id, run_id)
+    if expected_decision_id is not False:
+        current_id = session.scalar(
+            select(Decision.id).where(Decision.version_id == version_id)
+            .order_by(Decision.created_at.desc(), Decision.id.desc()).limit(1)
+        )
+        if current_id != expected_decision_id:
+            raise StateConflict("Another decision was recorded. Review it before saving.")
     decision = Decision(
         version_id=version_id,
         reviewer_id=actor.id,
@@ -303,6 +331,8 @@ def override_finding(
     finding_id: UUID,
     disposition: Disposition,
     reason: str,
+    *,
+    expected_override_id: UUID | None | Literal[False] = False,
 ) -> FindingOverride:
     require_role(actor, Role.REVIEWER)
     if not reason.strip():
@@ -314,9 +344,20 @@ def override_finding(
             Finding.id == finding_id,
             ReviewRun.version_id == version_id,
         )
+        .with_for_update(of=Finding, key_share=True)
     )
     if finding is None:
         raise MissingRecord("Finding not found for this version.")
+    current = session.scalar(
+        select(FindingOverride).where(FindingOverride.finding_id == finding_id)
+        .order_by(FindingOverride.created_at.desc(), FindingOverride.id.desc()).limit(1)
+    )
+    current_id = current.id if current else None
+    if expected_override_id is not False and current_id != expected_override_id:
+        raise StateConflict("Another override was recorded. Review it before saving.")
+    previous = current.disposition if current else Disposition.REINSTATED
+    if disposition == previous:
+        raise StateConflict("This finding already has that disposition.")
     override = FindingOverride(
         finding_id=finding.id,
         run_id=finding.run_id,
@@ -333,6 +374,7 @@ def override_finding(
         {
             "override_id": str(override.id),
             "finding_id": str(finding.id),
+            "finding_title": finding.title,
             "disposition": disposition,
             "reason": reason,
         },

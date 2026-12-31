@@ -43,9 +43,13 @@ The seed includes an internal personal-loan email with high-severity findings, a
 
 Open [ClearPath](http://127.0.0.1:5173/) and choose a preset profile. The browser remembers your choice for the tab. Use **Log out** in the sidebar to return to the profile picker and choose another role.
 
-1. Choose **Submitter** to use the Growth Marketing account. Submit one PDF, PNG, JPEG, or UTF-8 text asset up to 5 MiB. Save the submission link to check progress and see the reviewer's decision.
-2. Switch to **Reviewer**. Find the submission in the review queue, open it to inspect the asset and findings, then record a version-specific decision. Use **Policy library** to reference sample rules and disclosures.
-3. Choose **Policy administrator** to explore the policy library preview.
+1. Choose **Submitter** and upload a PDF, PNG, JPEG, or UTF-8 text asset up to 5 MiB. Open **Track this submission** and save the status link.
+2. Switch to **Reviewer** and open the submission from the queue. Inspect the original, evidence, requirements and execution history. You can dismiss or reinstate a finding with rationale, rerun checks, or escalate the version. Choose **Request changes** and name the copy to edit, where it appears and what the submitter should change.
+3. Switch back to **Submitter** and reopen the saved link. Read the decision and use **Upload a revision** to submit updated creative. Every revision starts its own automated review and awaits its own decision.
+4. Switch to **Reviewer**, open the latest version, and choose **Compare versions**. Review added and removed extracted copy, inspect originals side by side, and check resolved, persistent and new findings. Select any earlier version to see its decision, asset and attempts. Open **Audit trail** for the chronological record across versions.
+5. Record **Approve** on the latest version. Switch back to **Submitter** to confirm that version is approved. If you upload another revision, the approved version stays in history and the new version awaits review.
+
+The **Policy Administrator** profile opens the policy library preview. Reviewers can also consult it from their sidebar.
 
 The picker is intended for the fictional local database and is available only on localhost. API integrations can still use bearer tokens issued with `npm run db:token -- <email>`. If the model is unavailable, the asset and submission are saved and the worker reports the failure.
 

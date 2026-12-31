@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useState } from 'react'
 import { api, ApiError } from './api'
 
-export function useResource<T>(profileId: string | null, path: string | null, pollMs = 0) {
+export function useResource<T>(profileId: string | null, path: string | null, pollMs = 0, revision = 0) {
   const [generation, refresh] = useReducer((value: number) => value + 1, 0)
   const [state, setState] = useState<{
     profileId: string | null
@@ -42,7 +42,7 @@ export function useResource<T>(profileId: string | null, path: string | null, po
       controller.abort()
       clearTimeout(timer)
     }
-  }, [profileId, path, generation, pollMs])
+  }, [profileId, path, generation, pollMs, revision])
 
   return { data: current?.data, error: current?.error, refresh }
 }

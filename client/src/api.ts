@@ -3,6 +3,7 @@ export type OrganizationKind = 'internal_team' | 'affiliate'
 export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed'
 export type Channel = 'email' | 'paid_social' | 'landing_page' | 'print' | 'other'
 export type Severity = 'high' | 'medium' | 'low'
+export type Disposition = 'dismissed' | 'reinstated'
 export type Outcome = 'approved' | 'changes_requested' | 'escalated'
 
 export type Account = {
@@ -53,6 +54,8 @@ export type SubmissionDetail = Submission & {
   filename: string
   media_type: string
   size_bytes: number
+  asset_sha256: string
+  decision_id: string | null
   decision_reason: string | null
   decided_at: string | null
 }
@@ -140,13 +143,35 @@ export type Finding = {
 export type Execution = {
   run: Run & {
     engine_version: string
+    product_revision_id: string
     summary: ReviewSummary | null
     policies: Record<string, PolicySnapshot>
   }
   product: ProductSnapshot
   steps: ExecutionStep[]
   findings: Finding[]
-  overrides: { finding_id: string; disposition: 'dismissed' | 'reinstated'; reason: string }[]
+  overrides: FindingOverride[]
+}
+
+export type FindingOverride = {
+  id: string
+  finding_id: string
+  reviewer_id: string
+  disposition: Disposition
+  reason: string
+  created_at: string
+}
+
+export type AuditEntry = {
+  id: string
+  version_id: string
+  version_number: number
+  run_id: string | null
+  actor_id: string | null
+  actor_name: string | null
+  created_at: string
+  action: string
+  details: Record<string, unknown>
 }
 
 export class ApiError extends Error {

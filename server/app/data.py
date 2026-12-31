@@ -9,7 +9,7 @@ from uuid import UUID
 from sqlalchemy import RowMapping, Select, case, func, select, true
 from sqlalchemy.orm import Session, aliased, undefer
 
-from app.auth import AccessDenied, MissingRecord, Principal, require_role
+from app.auth import AccessDenied, MissingRecord, Principal, StateConflict, require_role
 from app.models import (
     MAX_ASSET_BYTES,
     Account,
@@ -82,8 +82,9 @@ def list_submissions(session: Session, actor: Principal) -> list[Submission]:
 
 def submission_overview(
     session: Session, actor: Principal, submission_id: UUID | None = None,
+    *, include_history: bool = False,
 ) -> list[RowMapping]:
-    """Read the latest version, attempt and decision together in one database snapshot."""
+    """Read version summaries, latest attempts and decisions in one database snapshot."""
     scope = _submission_query(actor)
     if submission_id is None:
         require_role(actor, Role.REVIEWER)
@@ -145,6 +146,12 @@ def submission_overview(
         .correlate(attempt)
         .lateral()
     )
+    version_filter = version.submission_id == Submission.id if include_history else (
+        version.id == latest_version
+    )
+    ordering = (version.number.desc(),) if include_history else (
+        version.created_at.desc(), Submission.id,
+    )
     query = (
         scope.with_only_columns(
             Submission.id, Submission.product_id, ProductRevision.name.label("product_name"),
@@ -162,7 +169,7 @@ def submission_overview(
             ).label("severity"),
         )
         .select_from(Submission)
-        .join(version, version.id == latest_version)
+        .join(version, version_filter)
         .join(Organization, Organization.id == Submission.organization_id)
         .outerjoin(reviewer, reviewer.id == Submission.reviewer_id)
         .outerjoin(attempt, attempt.id == latest_attempt)
@@ -172,12 +179,13 @@ def submission_overview(
         .outerjoin(decision, decision.id == latest_decision)
         .join(steps, true())
         .join(findings, true())
-        .order_by(version.created_at.desc(), Submission.id)
+        .order_by(*ordering)
     )
     if submission_id is not None:
         query = query.add_columns(
             version.audience, version.campaign_context, Asset.filename, Asset.media_type,
-            Asset.size_bytes, decision.reason.label("decision_reason"),
+            Asset.size_bytes, Asset.sha256.label("asset_sha256"), decision.id.label("decision_id"),
+            decision.reason.label("decision_reason"),
             decision.created_at.label("decided_at"),
         ).join(Asset, Asset.id == version.asset_id)
     return list(session.execute(query).mappings())
@@ -208,6 +216,24 @@ def get_version(session: Session, actor: Principal, version_id: UUID) -> Submiss
     if version is None:
         raise MissingRecord("Submission version not found.")
     return version
+
+
+def _latest_version(session: Session, submission_id: UUID) -> SubmissionVersion | None:
+    return session.scalar(
+        select(SubmissionVersion)
+        .where(SubmissionVersion.submission_id == submission_id)
+        .order_by(SubmissionVersion.number.desc())
+        .limit(1)
+    )
+
+
+def lock_current_version(session: Session, actor: Principal, version_id: UUID) -> None:
+    version = get_version(session, actor, version_id)
+    _submission(session, actor, version.submission_id, lock=True)
+    # Read after acquiring the submission lock so a concurrent revision is visible.
+    current = _latest_version(session, version.submission_id)
+    if current is None or current.id != version.id:
+        raise StateConflict("A newer version is available. Open it before recording a decision.")
 
 
 def list_versions(
@@ -333,16 +359,17 @@ def revise_submission(
     submission_id: UUID,
     campaign: Campaign,
     upload: Upload,
+    *,
+    base_version_id: UUID | None = None,
 ) -> SubmissionVersion:
     require_role(actor, Role.SUBMITTER)
     _validate_upload(campaign, upload)
     submission = _submission(session, actor, submission_id, lock=True)
-    previous = session.scalar(
-        select(func.max(SubmissionVersion.number)).where(
-            SubmissionVersion.submission_id == submission_id,
-        )
-    )
-    return _append_version(session, actor, submission, (previous or 0) + 1, campaign, upload)
+    previous = _latest_version(session, submission_id)
+    if base_version_id is not None and (previous is None or previous.id != base_version_id):
+        raise StateConflict("A newer version is available. Open it before uploading a revision.")
+    number = previous.number + 1 if previous else 1
+    return _append_version(session, actor, submission, number, campaign, upload)
 
 
 def assign_reviewer(

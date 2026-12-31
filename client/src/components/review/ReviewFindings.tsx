@@ -2,6 +2,7 @@ import { BookOpen, ChevronDown, CircleAlert, Lightbulb, ScanLine, ShieldAlert, S
 import { useState } from 'react'
 import type { Execution, Finding, PolicySnapshot, ProductSnapshot, Severity } from '../../api'
 import { SeverityBadge } from '../ReviewStatus'
+import { FindingOverrideForm } from './FindingOverrideForm'
 import { EvidenceList, type LocateEvidence } from './EvidenceList'
 import { PolicyReference, ProductReference } from './ReviewRequirements'
 import { fieldName, prioritizeFindings, severityOrder } from './reviewDetails'
@@ -14,8 +15,10 @@ const assessmentLabels = {
   no_issues_detected: 'No issues detected',
 }
 
-export function ReviewFindings({ execution, onLocate, onOpenStage }: {
+export function ReviewFindings({ execution, versionId, onLocate, onOpenStage, refresh }: {
   execution: Execution
+  versionId: string
+  refresh: () => void
   onLocate: LocateEvidence
   onOpenStage: (position: number) => void
 }) {
@@ -47,7 +50,7 @@ export function ReviewFindings({ execution, onLocate, onOpenStage }: {
           <ul className="space-y-2.5">
             {filtered.map((finding) => (
               <li key={finding.id}>
-                <FindingCard finding={finding} product={product} onLocate={onLocate}
+                <FindingCard finding={finding} product={product} versionId={versionId} refresh={refresh} onLocate={onLocate}
                   policy={finding.policy_code ? run.policies[finding.policy_code] : undefined}
                   override={latestOverrides.get(finding.id)} open={openId === finding.id}
                   onToggle={() => setSelected(openId === finding.id ? null : finding.id)} />
@@ -121,8 +124,10 @@ function ReviewSummary({ execution, onOpenStage }: {
   )
 }
 
-function FindingCard({ finding, product, policy, override, open, onToggle, onLocate }: {
+function FindingCard({ finding, product, policy, override, open, onToggle, onLocate, versionId, refresh }: {
   finding: Finding
+  versionId: string
+  refresh: () => void
   product: ProductSnapshot
   policy?: PolicySnapshot
   override?: Execution['overrides'][number]
@@ -183,6 +188,7 @@ function FindingCard({ finding, product, policy, override, open, onToggle, onLoc
                 <p className="mt-1 whitespace-pre-wrap break-words text-muted">{override.reason}</p>
               </div>
             )}
+            <FindingOverrideForm versionId={versionId} findingId={id} override={override} refresh={refresh} />
           </div>
         )}
       </div>

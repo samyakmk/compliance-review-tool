@@ -11,7 +11,10 @@ Use an account-scoped `Authorization: Bearer <token>` header. Local operators is
 | `GET /api/products` | Authenticated accounts get current product options with `id`, `code`, `category`, and `name`. Use `id` in the submission form. |
 | `GET /api/submissions` | Reviewers get the queue with the latest version, attempt, finding severity, progress, decision, and ownership for each submission. |
 | `GET /api/submissions/{submission_id}` | Reviewers and the owning submitter organization get the latest version, campaign context, asset metadata, progress, and decision. Finding severity and count are withheld from submitters. |
-| `POST /api/versions/{version_id}/decisions` | Reviewer records an `approved`, `changes_requested`, or `escalated` outcome with a required `reason` and optional same-version `run_id`. Returns `201`. |
+| `GET /api/submissions/{submission_id}/versions` | Reviewers and the owning submitter organization get all version snapshots, newest first, with each version’s asset metadata, latest run and latest decision. Finding severity and count are withheld from submitters. |
+| `GET /api/submissions/{submission_id}/audit` | Reviewers get all version-scoped audit events for a submission, oldest first, including actor, timestamp, action, version, run and details. Worker actions have a null actor. |
+| `POST /api/versions/{version_id}/decisions` | Reviewer records an `approved`, `changes_requested`, or `escalated` outcome on the submission's latest version. Returns `201`. |
+| `POST /api/versions/{version_id}/findings/{finding_id}/overrides` | Reviewer dismisses or reinstates a finding on its original run and version. Returns `201`. |
 | `POST /api/submissions` | Submitter uploads the first version and queues its first run. Returns `202`. |
 | `POST /api/submissions/{submission_id}/versions` | Submitter in the owning organization uploads a new immutable version and queues its first run. Returns `202`. |
 | `GET /api/versions/{version_id}/asset` | Owning submitter organization and reviewers can download the original bytes as an attachment. |
@@ -33,10 +36,18 @@ Send uploads as `multipart/form-data`.
 | `context` | Optional JSON object encoded as a text field, up to 16,384 characters. Defaults to `{}`. |
 | `product_id` | UUID of the selected product. Required on initial submission. Revisions inherit the product. |
 | `due_on` | Optional ISO date on initial submission. |
+| `base_version_id` | Optional UUID on revision. Set to the version the submitter is revising. The server returns `409` if another version has since been added. The browser always supplies it. |
 
-All three POST endpoints require an `Idempotency-Key` header of 1 to 128 letters, digits, dots, underscores, or hyphens. Generate a fresh key for each intended mutation. Retry a lost or interrupted response with the same key and the same arguments and file. Concurrent requests with the same key and payload return the same submission, version, and run IDs. The receipt is scoped to the account and is committed with the mutation. Reuse with a different payload or endpoint returns `409`. A new key can create a separate submission with identical content.
+Both upload endpoints and the rerun endpoint require an `Idempotency-Key` header of 1 to 128 letters, digits, dots, underscores, or hyphens. Generate a fresh key for each intended mutation. Retry a lost or interrupted response with the same key and the same arguments and file. Concurrent requests with the same key and payload return the same submission, version, and run IDs. The receipt is scoped to the account and is committed with the mutation. Reuse with a different payload or endpoint returns `409`. A new key can create a separate submission with identical content.
 
 The `202` body includes `submission_id`, `version_id`, `run_id`, `run_status`, and `progress_url`. The `Location` header matches `progress_url`. A fresh response reports `queued`. Replays report the original run's current status. Other responses include `401` for missing or invalid credentials, `403` for an unavailable role, `404` for an inaccessible or missing record, `409` for an open run or a reused key with different inputs, `413` for an oversized upload, `415` for an unsupported request or asset media type, and `422` for validation errors.
+
+## Human decisions and findings
+
+- A decision body includes `outcome`, a nonblank `reason` of at most 4,000 characters, and an optional same-version `run_id`. Include `expected_decision_id` with the current `decision_id` from the submission detail, or `null` for the first decision. A stale expected decision or superseded version returns `409`. The decision rationale appears in status and version history for the submitting organization. Use it to specify actionable changes when requesting a revision.
+- An override body includes `disposition` (`dismissed` or `reinstated`), a nonblank `reason` of at most 4,000 characters, and `expected_override_id` with the current override ID or `null` for the first override. Dismiss an active finding and reinstate a dismissed finding. A stale override ID or invalid disposition transition returns `409`.
+- Overrides require `Idempotency-Key`. Decision clients should supply it too. Earlier decision clients that omit the header receive a payload-scoped replay receipt. Receipt lookup precedes transition checks, so a successful retry returns the original decision or override even after a later change. Reusing an explicit key for different input or another endpoint returns `409`.
+- Reviewers can amend a decision on the latest version. Earlier decisions remain in the audit trail even after an amendment. Each revision starts with no decision and receives a separate review. Reruns create distinct attempts on the same version and its human decision continues to apply.
 
 ## Reading an execution
 

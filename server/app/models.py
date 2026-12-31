@@ -354,11 +354,20 @@ class ReviewRequest(Base):
     """A committed API mutation receipt, scoped to the authenticated account."""
 
     __tablename__ = "review_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "num_nonnulls(run_id, decision_id, override_id) = 1", name="one_result",
+        ),
+    )
 
     actor_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
     key: Mapped[str] = mapped_column(String(128), primary_key=True)
     request_digest: Mapped[str] = mapped_column(String(64))
-    run_id: Mapped[UUID] = mapped_column(ForeignKey("review_runs.id"), unique=True)
+    run_id: Mapped[UUID | None] = mapped_column(ForeignKey("review_runs.id"), unique=True)
+    decision_id: Mapped[UUID | None] = mapped_column(ForeignKey("decisions.id"), unique=True)
+    override_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("finding_overrides.id"), unique=True,
+    )
 
 
 class ReviewStep(Record, Base):

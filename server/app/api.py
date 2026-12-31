@@ -27,9 +27,12 @@ from sqlalchemy.orm import Session
 from starlette.types import Message
 
 from app.api_types import (
+    AuditEntry,
     DecisionInput,
     DecisionState,
     ExecutionDetail,
+    OverrideDetail,
+    OverrideInput,
     ProductOption,
     Progress,
     ReviewAccepted,
@@ -61,6 +64,8 @@ from app.engine.worker import queue_revision, queue_submission
 from app.models import (
     MAX_ASSET_BYTES,
     Channel,
+    Decision,
+    FindingOverride,
     JsonObject,
     JsonValue,
     Organization,
@@ -71,10 +76,12 @@ from app.models import (
 from app.review_requests import once, request_digest
 from app.reviews import (
     list_review_progress,
+    override_finding,
     queue_review,
     read_review,
     record_decision,
     review_progress,
+    submission_audit,
 )
 
 router = APIRouter(prefix="/api")
@@ -120,7 +127,9 @@ def current_actor(
 
 
 Actor = Annotated[Principal, Depends(current_actor)]
-IdempotencyKey = Annotated[str, Header(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._-]+$")]
+idempotency_header = Header(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._-]+$")
+IdempotencyKey = Annotated[str, idempotency_header]
+OptionalIdempotencyKey = Annotated[str | None, idempotency_header]
 context_adapter = TypeAdapter(dict[str, JsonValue])
 
 
@@ -252,25 +261,95 @@ def submission_detail(
 ) -> SubmissionDetail:
     response.headers["Cache-Control"] = "private, no-store"
     with review_errors():
-        records = submission_overview(session, actor, submission_id)
-        if not records:
-            raise MissingRecord("Submission not found.")
-        detail = SubmissionDetail.model_validate(records[0])
-        if actor.role == Role.SUBMITTER:
-            return detail.model_copy(update={"severity": None, "finding_count": 0})
-        return detail
+        return submission_versions(session, actor, submission_id)[0]
+
+
+def submission_versions(
+    session: Session, actor: Principal, submission_id: UUID, *, include_history: bool = False,
+) -> list[SubmissionDetail]:
+    records = submission_overview(session, actor, submission_id, include_history=include_history)
+    if not records:
+        raise MissingRecord("Submission not found.")
+    details = [SubmissionDetail.model_validate(record) for record in records]
+    if actor.role == Role.SUBMITTER:
+        return [
+            detail.model_copy(update={"severity": None, "finding_count": 0}) for detail in details
+        ]
+    return details
+
+
+@router.get("/submissions/{submission_id}/versions", tags=["submissions"])
+def version_history(
+    submission_id: UUID, actor: Actor, session: DatabaseSession, response: Response,
+) -> list[SubmissionDetail]:
+    response.headers["Cache-Control"] = "private, no-store"
+    with review_errors():
+        return submission_versions(session, actor, submission_id, include_history=True)
+
+
+@router.get("/submissions/{submission_id}/audit", tags=["reviews"])
+def audit_history(
+    submission_id: UUID, actor: Actor, session: DatabaseSession, response: Response,
+) -> list[AuditEntry]:
+    response.headers["Cache-Control"] = "private, no-store"
+    with review_errors():
+        return [
+            AuditEntry(
+                id=event.id, actor_id=event.actor_id, actor_name=name, created_at=event.created_at,
+                action=event.action, version_id=version_id, version_number=number,
+                run_id=event.run_id, details=event.details,
+            )
+            for event, version_id, number, name in submission_audit(session, actor, submission_id)
+        ]
 
 
 @router.post("/versions/{version_id}/decisions", status_code=201, tags=["reviews"])
 def decide(
     version_id: UUID, decision: DecisionInput, actor: Actor,
-    session: DatabaseSession, response: Response,
+    session: DatabaseSession, response: Response, idempotency_key: OptionalIdempotencyKey = None,
 ) -> DecisionState:
     response.headers["Cache-Control"] = "private, no-store"
     with review_errors():
-        result = DecisionState.model_validate(record_decision(
-            session, actor, version_id, decision.outcome, decision.reason.strip(),
-            run_id=decision.run_id,
+        require_role(actor, Role.REVIEWER)
+        reason = decision.reason.strip()
+        payload = decision.model_copy(update={"reason": reason}).model_dump(
+            mode="json", exclude_unset=True,
+        )
+        digest = request_digest({"action": "decision", "version_id": str(version_id), **payload})
+        # Preserve clients that predate explicit keys with a reserved, payload-scoped key.
+        key = idempotency_key or f":decision:{digest}"
+        result = DecisionState.model_validate(once(
+            session, actor, key, digest, Decision, lambda: record_decision(
+                session, actor, version_id, decision.outcome, reason, run_id=decision.run_id,
+                expected_decision_id=decision.expected_decision_id
+                if "expected_decision_id" in decision.model_fields_set else False,
+            ),
+        ))
+        session.commit()
+        return result
+
+
+@router.post(
+    "/versions/{version_id}/findings/{finding_id}/overrides", status_code=201, tags=["reviews"],
+)
+def set_finding_override(
+    version_id: UUID, finding_id: UUID, override: OverrideInput, actor: Actor,
+    session: DatabaseSession, response: Response, idempotency_key: IdempotencyKey,
+) -> OverrideDetail:
+    response.headers["Cache-Control"] = "private, no-store"
+    with review_errors():
+        require_role(actor, Role.REVIEWER)
+        reason = override.reason.strip()
+        payload = override.model_copy(update={"reason": reason}).model_dump(mode="json")
+        digest = request_digest({
+            "action": "override", "version_id": str(version_id), "finding_id": str(finding_id),
+            **payload,
+        })
+        result = OverrideDetail.model_validate(once(
+            session, actor, idempotency_key, digest, FindingOverride, lambda: override_finding(
+                session, actor, version_id, finding_id, override.disposition, reason,
+                expected_override_id=override.expected_override_id,
+            ),
         ))
         session.commit()
         return result
@@ -296,7 +375,7 @@ def submit(
             "campaign": campaign_payload(campaign),
             "due_on": due_on.isoformat() if due_on is not None else None,
         }, upload)
-        run = once(session, actor, idempotency_key, digest, lambda: queue_submission(
+        run = once(session, actor, idempotency_key, digest, ReviewRun, lambda: queue_submission(
             session, actor, product_id, campaign, upload, due_on=due_on,
         )[1])
         return accepted(session, actor, response, run)
@@ -311,16 +390,20 @@ def revise(
     idempotency_key: IdempotencyKey,
     campaign: CampaignForm,
     file: Annotated[UploadFile, File()],
+    base_version_id: Annotated[UUID | None, Form()] = None,
 ) -> ReviewAccepted:
     with review_errors():
         require_role(actor, Role.SUBMITTER)
         upload = asset_upload(file)
-        digest = request_digest({
+        payload: JsonObject = {
             "action": "revise", "submission_id": str(submission_id),
             "campaign": campaign_payload(campaign),
-        }, upload)
-        run = once(session, actor, idempotency_key, digest, lambda: queue_revision(
-            session, actor, submission_id, campaign, upload,
+        }
+        if base_version_id is not None:
+            payload["base_version_id"] = str(base_version_id)
+        digest = request_digest(payload, upload)
+        run = once(session, actor, idempotency_key, digest, ReviewRun, lambda: queue_revision(
+            session, actor, submission_id, campaign, upload, base_version_id=base_version_id,
         )[1])
         return accepted(session, actor, response, run)
 
@@ -333,7 +416,7 @@ def rerun(
     with review_errors():
         require_role(actor, Role.REVIEWER)
         digest = request_digest({"action": "rerun", "version_id": str(version_id)})
-        run = once(session, actor, idempotency_key, digest, lambda: queue_review(
+        run = once(session, actor, idempotency_key, digest, ReviewRun, lambda: queue_review(
             session, actor, version_id, engine_version=ENGINE_VERSION,
         ))
         return accepted(session, actor, response, run)

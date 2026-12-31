@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.models import (
     ApprovedCopy,
     ApprovedTerm,
+    AuditAction,
     Category,
     Channel,
     Disposition,
@@ -62,6 +63,8 @@ class SubmissionDetail(SubmissionSummary):
     filename: str
     media_type: str
     size_bytes: int
+    asset_sha256: str
+    decision_id: UUID | None
     decision_reason: str | None
     decided_at: datetime | None
 
@@ -70,6 +73,25 @@ class DecisionInput(BaseModel):
     outcome: Outcome
     reason: str = Field(min_length=1, max_length=4000, pattern=r"^[^\x00]*$")
     run_id: UUID | None = None
+    expected_decision_id: UUID | None = None
+
+
+class OverrideInput(BaseModel):
+    disposition: Disposition
+    reason: str = Field(min_length=1, max_length=4000, pattern=r"^[^\x00]*$")
+    expected_override_id: UUID | None
+
+
+class AuditEntry(FromRecord):
+    id: UUID
+    actor_id: UUID | None
+    actor_name: str | None
+    created_at: datetime
+    action: AuditAction
+    version_id: UUID
+    version_number: int
+    run_id: UUID | None
+    details: JsonObject
 
 
 class DecisionState(FromRecord):

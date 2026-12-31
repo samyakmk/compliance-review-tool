@@ -1,5 +1,5 @@
 import { Download, ExternalLink, FileText, LocateFixed, X } from 'lucide-react'
-import { useEffect, useRef, useState, type Ref } from 'react'
+import { useEffect, useId, useRef, useState, type Ref } from 'react'
 import { getAsset, type Evidence, type SubmissionDetail } from '../../api'
 import { RequestError } from '../RequestError'
 import { formatSize } from '../ReviewStatus'
@@ -15,15 +15,17 @@ const mediaLabels: Record<string, string> = {
 
 type Preview = { download: string; lines?: string[]; visual?: string; fullText?: string }
 
-export function AssetPreview({ submission, evidence, onClear, onReturn, previewRef, transcript }: {
+export function AssetPreview({ submission, evidence, onClear, onReturn, previewRef, transcript, heading = 'Original asset' }: {
   submission: SubmissionDetail
   evidence?: Evidence
   onClear?: () => void
   onReturn?: () => void
   previewRef?: Ref<HTMLElement>
   transcript?: Evidence[]
+  heading?: string
 }) {
   const { profileId } = useSession()
+  const headingId = useId()
   const { version_id: versionId, media_type: mediaType, filename } = submission
   const [generation, setGeneration] = useState(0)
   const [asset, setAsset] = useState<Preview>()
@@ -85,11 +87,11 @@ export function AssetPreview({ submission, evidence, onClear, onReturn, previewR
   }, [evidence, line])
 
   return (
-    <section ref={previewRef} tabIndex={-1} className="panel scroll-mt-5 overflow-hidden" aria-labelledby="preview-heading">
+    <section ref={previewRef} tabIndex={-1} className="panel scroll-mt-5 overflow-hidden" aria-labelledby={headingId}>
       <header className="panel-header flex-wrap border-b border-line">
         <span className="panel-icon"><FileText size={19} aria-hidden="true" /></span>
         <div className="min-w-0 flex-1">
-          <h2 id="preview-heading" className="panel-title">Original asset</h2>
+          <h2 id={headingId} className="panel-title">{heading}</h2>
           <p className="mt-0.5 break-words text-xs text-muted">{filename}</p>
         </div>
         {asset && <a className="button button-compact shrink-0" href={asset.download} download={filename}>
