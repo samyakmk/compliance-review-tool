@@ -1,12 +1,12 @@
-import { FileSearch, LogOut, ShieldCheck } from 'lucide-react'
+import { LogOut, ShieldCheck } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { SessionProvider, useSession } from './components/Session'
 import { DemoHome } from './pages/DemoHome'
 import { PolicyLibrary } from './pages/PolicyLibrary'
 import { ReviewQueue } from './pages/ReviewQueue'
-import { ReviewWorkspace } from './pages/ReviewWorkspace'
+import { ReviewWorkspace, ReviewWorkspaceHome } from './pages/ReviewWorkspace'
 import { SubmissionPortal } from './pages/SubmissionPortal'
-import { profileDestination, profileNavigation, profileTools } from './profileNavigation'
+import { profileDestination, profileNavigation, profileTools, reviewWorkspacePath } from './profileNavigation'
 
 export function App() {
   return (
@@ -16,7 +16,8 @@ export function App() {
         <Route element={<ToolLayout />}>
           <Route path="/submit" element={<SubmissionPortal />} />
           <Route path="/queue" element={<ReviewQueue />} />
-          <Route path="/reviews/:submissionId" element={<ReviewWorkspace />} />
+          <Route path={reviewWorkspacePath} element={<ReviewWorkspaceHome />} />
+          <Route path={`${reviewWorkspacePath}/:submissionId`} element={<ReviewWorkspace />} />
           <Route path="/policies" element={<PolicyLibrary />} />
           <Route path="*" element={null} />
         </Route>
@@ -27,8 +28,8 @@ export function App() {
 
 function ToolLayout() {
   const { account, error, credential, setCredential } = useSession()
-  const { pathname, search, hash } = useLocation()
-  const review = useMatch('/reviews/:submissionId')
+  const { pathname, search, hash, state } = useLocation()
+  const review = useMatch(`${reviewWorkspacePath}/:submissionId`)
   const navigate = useNavigate()
 
   if (!account) {
@@ -41,12 +42,7 @@ function ToolLayout() {
   if (destination !== pathname) return <Navigate to={destination} replace />
 
   const tool = profileNavigation[account.role]
-  const navigation = [
-    ...profileTools(account.role),
-    ...(account.role === 'reviewer' && review
-      ? [{ path: review.pathname, label: 'Review workspace', icon: FileSearch }]
-      : []),
-  ]
+  const navigation = profileTools(account.role)
 
   function logout() {
     setCredential(null)
@@ -67,12 +63,17 @@ function ToolLayout() {
           </span>
         </Link>
         <nav aria-label="Main navigation" className="flex flex-wrap gap-1 px-3 pb-3 lg:mt-5 lg:flex-col lg:gap-1.5">
-          {navigation.map(({ path, label, icon: Icon }) => (
-            <NavLink key={path} to={path} end className="nav-link">
-              <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
-              <span>{label}</span>
-            </NavLink>
-          ))}
+          {navigation.map(({ path, label, icon: Icon }) => {
+            const workspace = path === reviewWorkspacePath
+            const currentReview = workspace && review
+            return (
+              <NavLink key={path} to={currentReview ? pathname + search + hash : path}
+                state={currentReview ? state : undefined} end={!workspace} className="nav-link">
+                <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
+                <span>{label}</span>
+              </NavLink>
+            )
+          })}
         </nav>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 px-4 py-3 lg:mt-auto lg:block lg:px-6 lg:py-5">
           <div className="min-w-0">

@@ -3,7 +3,6 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { reviewPath, type Submission } from '../api'
 import { PageHeading } from '../components/PageHeading'
 import { RequestError } from '../components/RequestError'
-import { ReviewMetrics } from '../components/ReviewMetrics'
 import { ProgressMeter } from '../components/ReviewProgress'
 import { channelNames, formatDate, ReviewStatus, SeverityBadge, submissionStatus, submissionStatusStyles } from '../components/ReviewStatus'
 import { useSession } from '../components/Session'
@@ -11,7 +10,7 @@ import { useResource } from '../useResource'
 
 const statuses = Object.keys(submissionStatusStyles)
 const severityRanks = { high: 3, medium: 2, low: 1 }
-const waiting = (row: Submission) => !row.google_drive_only && (row.run_status === 'queued' || row.run_status === 'running')
+const waiting = (row: Submission) => row.run_status === 'queued' || row.run_status === 'running'
 const actionNeeded = (row: Submission) =>
   ((!row.outcome || row.approval_needs_review) && !waiting(row)) || row.outcome === 'escalated'
 const urgency = (row: Submission) => actionNeeded(row) ? 0 : waiting(row) ? 1 : 2
@@ -54,7 +53,6 @@ export function ReviewQueue() {
   return (
     <div className="page max-[359px]:px-2">
       <PageHeading title="Review queue" description="Prioritize incoming work and open a submission to review its evidence." />
-      <ReviewMetrics />
       <Queue />
     </div>
   )
@@ -227,8 +225,7 @@ function QueueRow({ row, returnTo }: { row: Submission; returnTo: string }) {
           : <span className="whitespace-nowrap text-xs text-muted">{row.run_status === 'succeeded' ? 'No findings' : '—'}</span>}
       </td>
       <td><ReviewStatus submission={row} /></td>
-      <td>{row.google_drive_only ? <span className="text-xs text-muted">{row.outcome ? 'Decision recorded' : 'Google Drive links'}</span>
-        : <ProgressMeter status={row.run_status} completed={row.completed_steps} total={row.total_steps} />}</td>
+      <td><ProgressMeter status={row.run_status} completed={row.completed_steps} total={row.total_steps} /></td>
       <td className="break-words text-xs font-semibold">{row.reviewer_name ?? <span className="text-muted">Unassigned</span>}</td>
       <td className="whitespace-nowrap text-xs font-semibold">
         <div className="flex items-center justify-between gap-3">

@@ -26,8 +26,16 @@ export function AssetPreview({ submission, evidence, onClear, onReturn, previewR
 }) {
   const [fileIndex, setFileIndex] = useState(0)
   const { files, google_drive_links: links, version_id: versionId } = submission
-  const index = evidence ? evidenceFile(evidence) : fileIndex
+  const activeLink = evidence ? evidenceDriveLink(evidence) : undefined
+  const selectedLink = useRef<HTMLLIElement>(null)
+  const index = evidence && activeLink === undefined ? evidenceFile(evidence) : fileIndex
   const file = files[index] ?? files[0]
+
+  useEffect(() => {
+    if (activeLink === undefined) return
+    selectedLink.current?.focus({ preventScroll: true })
+    selectedLink.current?.scrollIntoView({ block: 'nearest' })
+  }, [activeLink, evidence])
 
   return <section ref={previewRef} tabIndex={previewRef ? -1 : undefined} className="scroll-mt-5 space-y-3" aria-label="Submitted assets">
     {files.length > 1 && <label className="field-label panel p-3">
@@ -40,24 +48,41 @@ export function AssetPreview({ submission, evidence, onClear, onReturn, previewR
       </select>
     </label>}
     {file && <FilePreview key={file.id} file={file} versionId={versionId} heading={heading ?? 'Original asset'}
-      evidence={evidence} onClear={onClear} onReturn={onReturn}
-      transcript={transcript?.filter((block) => evidenceFile(block) === index && !block.locator.startsWith('supporting material, '))} />}
+      evidence={activeLink === undefined ? evidence : undefined} onClear={onClear} onReturn={onReturn}
+      transcript={transcript?.filter((block) => evidenceDriveLink(block) === undefined
+        && evidenceFile(block) === index && !block.locator.startsWith('supporting material, '))} />}
     {links.length > 0 && <section className="panel overflow-hidden" aria-label="Google Drive links">
       <header className="panel-header border-b border-line">
         <span className="panel-icon"><ExternalLink size={17} aria-hidden="true" /></span>
         <div>
           <h2 className="panel-title">{file || !heading ? 'Google Drive links' : heading}</h2>
-          <p className="mt-0.5 text-xs text-muted">Open in Google for manual review.</p>
+          <p className="mt-0.5 text-xs text-muted">Links open the current content in Google.</p>
         </div>
       </header>
       <ul className="divide-y divide-line">
-        {links.map((url, position) => <li key={position}>
-          <a className="flex items-center gap-2 px-4 py-3 text-sm font-bold text-brand-800 hover:bg-brand-50"
-            href={url} target="_blank" rel="noopener noreferrer">
-            <ExternalLink size={14} className="shrink-0" aria-hidden="true" />
-            <span className="min-w-0 break-all">{url}</span>
-          </a>
-        </li>)}
+        {links.map((url, position) => {
+          const selected = activeLink === position
+          const blocks = transcript?.filter((block) => evidenceDriveLink(block) === position)
+          return <li key={position} ref={selected ? selectedLink : undefined} tabIndex={selected ? -1 : undefined}>
+            <a className="flex items-start gap-2 px-4 py-3 text-sm font-bold text-brand-800 hover:bg-brand-50"
+              href={url} target="_blank" rel="noopener noreferrer">
+              <ExternalLink size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <span className="min-w-0">Link {position + 1}<span className="mt-0.5 block break-all text-xs font-normal">{url}</span></span>
+            </a>
+            {selected && evidence && <div className="flex gap-2 border-t border-brand-100 bg-brand-50 px-4 py-3 text-xs text-brand-950">
+              <LocateFixed size={16} className="shrink-0 text-brand-700" aria-hidden="true" />
+              <div className="min-w-0 flex-1" role="status">
+                <p className="font-extrabold">Selected evidence · {evidence.locator}</p>
+                <p className="mt-1 break-words leading-relaxed">“{evidence.quote}”</p>
+                {onReturn && <button type="button" onClick={onReturn} className="mt-1.5 font-extrabold text-brand-800 hover:underline">Back to evidence</button>}
+              </div>
+              <button type="button" onClick={onClear} aria-label="Clear selected evidence" className="self-start rounded p-0.5 text-brand-800 hover:bg-brand-100">
+                <X size={15} aria-hidden="true" />
+              </button>
+            </div>}
+            {!!blocks?.length && <ExtractedText label="Extracted Drive content" blocks={blocks} />}
+          </li>
+        })}
       </ul>
     </section>}
   </section>
@@ -65,6 +90,25 @@ export function AssetPreview({ submission, evidence, onClear, onReturn, previewR
 
 function evidenceFile(evidence: Evidence) {
   return Number(/^File (\d+) · /.exec(evidence.locator)?.[1] ?? 1) - 1
+}
+
+function evidenceDriveLink(evidence: Evidence) {
+  const match = /^Google Drive link (\d+) · /.exec(evidence.locator)
+  return match ? Number(match[1]) - 1 : undefined
+}
+
+function ExtractedText({ label, blocks }: { label: string; blocks: Evidence[] }) {
+  return <details className="review-disclosure border-t border-line">
+    <summary>{label}</summary>
+    <div className="max-h-52 space-y-3 overflow-auto border-t border-line px-4 py-3" tabIndex={0}>
+      {blocks.map((block, index) => (
+        <div key={index}>
+          <p className="text-xs font-bold text-muted">{block.locator}</p>
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm">{block.quote}</p>
+        </div>
+      ))}
+    </div>
+  </details>
 }
 
 function FilePreview({ file, versionId, evidence, onClear, onReturn, transcript, heading }: {
@@ -191,19 +235,7 @@ function FilePreview({ file, versionId, evidence, onClear, onReturn, transcript,
             <img className="asset-image" src={asset.visual} alt={`Original marketing asset ${filename}`} onError={() => setImageFailed(true)} />
           ) : <p className="p-4 text-sm leading-6 text-muted">Preview unavailable. Download the original file to inspect its content.</p>}
       </div>
-      {pdf && !!transcript?.length && (
-        <details className="review-disclosure border-t border-line">
-          <summary>Extracted PDF text</summary>
-          <div className="max-h-52 space-y-3 overflow-auto border-t border-line px-4 py-3" tabIndex={0}>
-            {transcript.map((block, index) => (
-              <div key={index}>
-                <p className="text-xs font-bold text-muted">{block.locator}</p>
-                <p className="mt-1 whitespace-pre-wrap break-words text-sm">{block.quote}</p>
-              </div>
-            ))}
-          </div>
-        </details>
-      )}
+      {pdf && !!transcript?.length && <ExtractedText label="Extracted PDF text" blocks={transcript} />}
     </section>
   )
 }

@@ -140,7 +140,7 @@ def _execute_started_review(
             run, version, product, revision, organization = claimed
             sources = tuple(AssetSource(asset.filename, asset.media_type, asset.content)
                             for asset in version_files(session, version))
-            link_count = len(version.google_drive_links)
+            drive_links = tuple(version.google_drive_links)
             catalog = Catalog(
                 str(revision.id), product.category, revision.name, revision.terms,
                 revision.claims, revision.disclosures, run.policies,
@@ -149,18 +149,13 @@ def _execute_started_review(
             supporting_material = version.campaign_context.get("supporting_material")
 
         journal = DatabaseJournal(factory, run_id)
-        if not sources:
-            journal.start(Stage.EXTRACT_CONTENT, {"google_drive_link_count": link_count})
-            raise ReviewError(
-                "manual_review_required", "Open the Google Drive links to review them.",
-            )
         if model is None:
             provider = OpenAIReviewModel()
             model = provider
         review_asset(
-            sources[0], catalog, scope, model, journal=journal,
+            sources[0] if sources else None, catalog, scope, model, journal=journal,
             supporting_material=supporting_material if isinstance(supporting_material, str) else "",
-            additional_assets=sources[1:], google_drive_link_count=link_count,
+            additional_assets=sources[1:], google_drive_links=drive_links,
         )
     except ReviewError as error:
         _record_execution_failure(factory, run_id, str(error), retryable=error.retryable)

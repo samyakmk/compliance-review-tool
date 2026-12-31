@@ -3,6 +3,9 @@
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from hashlib import sha256
+from time import monotonic
+
+from httpx import Client
 
 from app.engine.checks import (
     PolicyCheck,
@@ -11,10 +14,12 @@ from app.engine.checks import (
     identify_policy_triggers,
 )
 from app.engine.context import ContextResult, Coverage, PolicyInteraction, check_context
-from app.engine.extract import extract_materials
+from app.engine.drive import DOWNLOAD_BUDGET, download_asset
+from app.engine.extract import assemble_materials, extract
 from app.engine.types import (
     AssetSource,
     Catalog,
+    Document,
     Issue,
     Journal,
     ReviewError,
@@ -34,8 +39,62 @@ class ReviewResult:
     summary: JsonObject
 
 
+def _asset_details(source: AssetSource) -> JsonObject:
+    return {
+        "filename": source.filename, "media_type": source.media_type,
+        "bytes": len(source.content), "sha256": sha256(source.content).hexdigest(),
+    }
+
+
+def _extract_review(
+    files: tuple[AssetSource, ...], links: tuple[str, ...], model: ReviewModel, supporting: str,
+) -> tuple[Document, list[JsonObject]]:
+    downloaded: dict[int, AssetSource] = {}
+    errors: dict[int, ReviewError] = {}
+    if links:
+        deadline = monotonic() + DOWNLOAD_BUDGET
+        with Client(trust_env=False, follow_redirects=False) as client:
+            for number, link in enumerate(links, 1):
+                try:
+                    downloaded[number] = download_asset(client, link, number, deadline)
+                except ReviewError as error:
+                    errors[number] = error
+
+    extracted = [(source, extract(source, model)) for source in files]
+    reviewed: dict[int, AssetSource] = {}
+    for number, source in downloaded.items():
+        try:
+            document = extract(source, model)
+            if not document.blocks:
+                raise ReviewError("insufficient_evidence", "No readable copy was extracted.")
+        except ReviewError as error:
+            if error.code not in {
+                "unsupported_file", "file_size", "text_limit", "extraction_failed", "encrypted_pdf",
+                "page_limit", "image_limit", "animated_image", "insufficient_evidence",
+            }:
+                raise
+            errors[number] = error
+        else:
+            reviewed[number] = source
+            extracted.append((source, document))
+
+    if not extracted:
+        first = min(errors)
+        raise ReviewError(
+            "drive_assets_unavailable", f"Google Drive link {first} · {errors[first]}"
+            + (f" ({len(errors)} links could not be checked.)" if len(errors) > 1 else ""),
+            retryable=any(error.retryable for error in errors.values()),
+        )
+    result: list[JsonObject] = [
+        {"link_number": number, "error": str(errors[number])} if number in errors else
+        {"link_number": number, **_asset_details(reviewed[number])}
+        for number in range(1, len(links) + 1)
+    ]
+    return assemble_materials(extracted, supporting), result
+
+
 def review_asset(
-    asset: AssetSource,
+    asset: AssetSource | None,
     catalog: Catalog,
     scope: Scope,
     model: ReviewModel,
@@ -43,14 +102,17 @@ def review_asset(
     journal: Journal | None = None,
     supporting_material: str = "",
     additional_assets: tuple[AssetSource, ...] = (),
-    google_drive_link_count: int = 0,
+    google_drive_links: tuple[str, ...] = (),
 ) -> ReviewResult:
-    """Analyze the uploaded assets against the captured catalog."""
+    """Analyze the submitted assets against the captured catalog."""
 
+    files = (asset, *additional_assets) if asset is not None else additional_assets
+    if not files and not google_drive_links:
+        raise ReviewError("missing_asset", "Add a file or a Google Drive link.")
     regulatory = {
         code for code, policy in catalog.policies.items() if policy["kind"] == PolicyKind.REGULATORY
     }
-    manual_asset_review_required = bool(google_drive_link_count or additional_assets)
+    manual_asset_review_required = bool(google_drive_links or additional_assets)
 
     def stage[T](
         name: Stage,
@@ -66,29 +128,23 @@ def review_asset(
         return value
 
     # Every stage records the immutable input references or the results it consumes.
-    document = stage(
+    document, drive_results = stage(
         Stage.EXTRACT_CONTENT,
         {
-            "filename": asset.filename,
-            "media_type": asset.media_type,
-            "bytes": len(asset.content),
-            "sha256": sha256(asset.content).hexdigest(),
+            **(_asset_details(asset) if asset else {}),
             "model": model.name,
             **({"supporting_material_included": True} if supporting_material.strip() else {}),
-            **({"google_drive_link_count": google_drive_link_count}
-               if google_drive_link_count else {}),
-            **({"additional_files": [
-                {"filename": file.filename, "media_type": file.media_type,
-                 "bytes": len(file.content), "sha256": sha256(file.content).hexdigest()}
-                for file in additional_assets
-            ]} if additional_assets else {}),
+            **({"google_drive_link_count": len(google_drive_links)} if google_drive_links else {}),
+            **({"additional_files": [_asset_details(file) for file in additional_assets]}
+               if additional_assets else {}),
         },
-        lambda: extract_materials(asset, model, supporting_material, additional_assets),
+        lambda: _extract_review(files, google_drive_links, model, supporting_material),
         lambda result: StepRecord(json_object({
-            "blocks": [asdict(block) for block in result.blocks],
-            "page_count": result.page_count,
-            "unreadable_pages": list(result.unreadable_pages),
-        }), [block.evidence() for block in result.blocks]),
+            "blocks": [asdict(block) for block in result[0].blocks],
+            "page_count": result[0].page_count,
+            "unreadable_pages": list(result[0].unreadable_pages),
+            **({"google_drive_assets": result[1]} if result[1] else {}),
+        }), [block.evidence() for block in result[0].blocks]),
     )
 
     def identify_policies() -> list[PolicyCheck]:
@@ -232,8 +288,14 @@ def review_asset(
                 )
         if document.unreadable_pages:
             notes.append("Verify unreadable copy against the original asset.")
-        if google_drive_link_count:
-            notes.append("Open and review all Google Drive links before approving.")
+        for result in drive_results:
+            if "error" in result:
+                notes.append(
+                    f"Google Drive link {result['link_number']} needs manual review. "
+                    f"{result['error']}",
+                )
+        if google_drive_links:
+            notes.append("Verify the current Google Drive content before approving.")
         if additional_assets:
             notes.append("Verify requirements and disclosure placement in each uploaded file.")
         if unresolved:

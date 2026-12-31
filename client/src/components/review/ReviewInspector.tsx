@@ -2,8 +2,9 @@ import { useRef, useState, type FormEvent } from 'react'
 import { api, type Assessment, type Execution, type ReviewItem, type ReviewJudgment } from '../../api'
 import { RequestError } from '../RequestError'
 import { useSession } from '../Session'
-import { EvidenceList, type LocateEvidence } from './EvidenceList'
-import { fieldName, formatTimestamp } from './reviewDetails'
+import type { LocateEvidence } from './EvidenceList'
+import { FindingGuidance } from './FindingGuidance'
+import { fieldName, findingSuggestion, formatTimestamp } from './reviewDetails'
 
 const groups = {
   summary: 'Overall assessment',
@@ -51,6 +52,8 @@ export function ReviewInspector({ execution, target, onSelect, onOpenStage, onLo
   }
 
   if (!selected) return null
+  const finding = group === 'finding' ? execution.findings.find(({ id }) => `finding:${id}` === selected.target) : undefined
+  const suggestion = finding ? findingSuggestion(finding, execution) : { correction: selected.correction }
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-2">
@@ -77,20 +80,19 @@ export function ReviewInspector({ execution, target, onSelect, onOpenStage, onLo
       </label>}
       {manualTarget ? <AssessmentEditor key={manualTarget} run={run} target={manualTarget}
         onCancel={() => setManualTarget(undefined)} onSaved={(created) => { select(created.target); refresh() }} /> : <>
-        <section className="rounded-lg border border-line p-4" aria-label="Selected review detail">
+        <section className="space-y-3 rounded-lg border border-line p-4" aria-label="Selected review detail">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="min-w-0 flex-1 break-words text-sm font-extrabold">{selected.title}</h3>
             <span className="pill bg-canvas text-muted">{fieldName(selected.status)}</span>
           </div>
-          <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted">{selected.explanation}</p>
-          {selected.correction && <p className="mt-2 break-words text-sm"><strong>Suggested correction</strong> {selected.correction}</p>}
-          {selected.evidence.length > 0 && <div className="mt-3">
-            <h4 className="mb-1 text-xs font-extrabold">Source evidence</h4>
-            <EvidenceList evidence={selected.evidence} onLocate={onLocate} />
+          <FindingGuidance evidence={selected.evidence} {...suggestion} heading="h4" onLocate={onLocate} />
+          {selected.explanation && <div>
+            {finding && <h4 className="mb-1 text-xs font-extrabold">Why it was flagged</h4>}
+            <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-muted">{selected.explanation}</p>
           </div>}
           <RelatedChecks item={selected} items={items} onSelect={select} />
           {selected.stage !== null && execution.steps.some((step) => step.position === selected.stage) &&
-            <button type="button" className="mt-3 text-left text-sm font-bold text-brand-800 underline underline-offset-2"
+            <button type="button" className="text-left text-sm font-bold text-brand-800 underline underline-offset-2"
               onClick={() => onOpenStage(selected.stage!)}>Inspect stage inputs and results</button>}
         </section>
         {selected.target === 'summary' && holds.length > 0 && <section aria-label="Open approval checks"
@@ -128,12 +130,15 @@ function RelatedChecks({ item, items, onSelect }: {
   const related = items.filter(({ target }) => item.related.includes(target))
   if (!related.length) return null
   return (
-    <ul className="mt-3 space-y-1" aria-label="Related checks">
-      {related.map((check) => <li key={check.target}>
-        <button type="button" className="text-left text-sm font-bold text-brand-800 underline underline-offset-2"
-          onClick={() => onSelect(check.target)}>{check.title}</button>
-      </li>)}
-    </ul>
+    <div>
+      <h4 className="mb-1 text-xs font-extrabold">Related checks</h4>
+      <ul className="space-y-1" aria-label="Related checks">
+        {related.map((check) => <li key={check.target}>
+          <button type="button" className="text-left text-sm font-bold text-brand-800 underline underline-offset-2"
+            onClick={() => onSelect(check.target)}>{check.title}</button>
+        </li>)}
+      </ul>
+    </div>
   )
 }
 
@@ -167,6 +172,7 @@ function AssessmentEditor({ run, target, current, onSaved, onCancel }: {
   const inFlight = useRef(false)
   const isNew = Boolean(onCancel)
   const stale = draft !== undefined && draft.expected !== (current?.id ?? null)
+  const verifiesOverall = target === 'summary' && judgment === 'cleared'
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -221,8 +227,8 @@ function AssessmentEditor({ run, target, current, onSaved, onCancel }: {
               .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </label>
-        {target === 'summary' && judgment === 'cleared' && <p className="text-xs text-muted">
-          Use this after manually verifying the original and current requirements. It resolves the open checks for this attempt.
+        {verifiesOverall && <p className="text-xs text-muted">
+          Record what you verified in the original. Resolve open reviewer assessments and blocking findings on their own items.
         </p>}
         <label className="field-label">Rationale
           <textarea name="reason" className="field min-h-20" required maxLength={4000}
@@ -240,8 +246,10 @@ function AssessmentEditor({ run, target, current, onSaved, onCancel }: {
             <option value="low">Low</option>
           </select>
         </label>}
-        <label className="field-label">Verified evidence or location (optional)
+        <label className="field-label">
+          Verified evidence or location{verifiesOverall ? '' : ' (optional)'}
           <textarea name="evidence" className="field" maxLength={2000} defaultValue={current?.evidence}
+            required={verifiesOverall}
             placeholder="Quote the original or identify where you verified it." />
         </label>
       </fieldset>

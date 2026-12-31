@@ -1,11 +1,12 @@
-import { BookOpen, Check, ChevronDown, CircleAlert, Lightbulb, ScanLine, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { Check, ChevronDown, CircleAlert, ScanLine, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
-import type { Execution, Finding, PolicySnapshot, ProductSnapshot, Severity } from '../../api'
+import type { Execution, Finding, Severity } from '../../api'
 import { SeverityBadge } from '../ReviewStatus'
 import { FindingOverrideForm } from './FindingOverrideForm'
-import { EvidenceList, type LocateEvidence } from './EvidenceList'
-import { PolicyReference, ProductReference } from './ReviewRequirements'
-import { fieldName, prioritizeFindings, severityOrder } from './reviewDetails'
+import type { LocateEvidence } from './EvidenceList'
+import { FindingGuidance } from './FindingGuidance'
+import { FindingRequirements } from './ReviewRequirements'
+import { fieldName, findingSuggestion, prioritizeFindings, severityOrder } from './reviewDetails'
 
 const severityLabels = { high: 'High', medium: 'Medium', low: 'Low' }
 const severityColors = { high: 'bg-rose-600', medium: 'bg-amber-500', low: 'bg-slate-400' }
@@ -23,7 +24,7 @@ export function ReviewFindings({ execution, versionId, onLocate, onOpenStage, on
   onOpenStage: (position: number) => void
   onInspect: (target: string) => void
 }) {
-  const { run, product, overrides } = execution
+  const { run, overrides } = execution
   const [selected, setSelected] = useState<string | null>()
   const [severity, setSeverity] = useState<Severity | ''>('')
   const assessments = new Map(execution.assessments.map((item) => [item.target, item]))
@@ -34,8 +35,6 @@ export function ReviewFindings({ execution, versionId, onLocate, onOpenStage, on
   const filtered = ordered.filter((finding) => !severity || finding.severity === severity)
   const openId = selected === undefined ? filtered[0]?.id : selected
   const latestOverrides = new Map(overrides.map((item) => [item.finding_id, item]))
-  const legacyCorrections = run.summary?.regulatory_blockers === undefined
-    && Object.values(run.policies).some(({ kind }) => kind === 'regulatory')
 
   function filterSeverity(value: Severity | '') {
     setSeverity(value)
@@ -66,12 +65,10 @@ export function ReviewFindings({ execution, versionId, onLocate, onOpenStage, on
           <ul id="prioritized-finding-list" className="space-y-2.5">
             {filtered.map((finding) => (
               <li key={finding.id}>
-                <FindingCard finding={finding} product={product} versionId={versionId} refresh={refresh} onLocate={onLocate}
-                  legacyCorrections={legacyCorrections}
+                <FindingCard finding={finding} execution={execution} versionId={versionId} refresh={refresh} onLocate={onLocate}
                   onInspect={onInspect} assessed={assessments.has(`finding:${finding.id}`)}
                   dismissed={execution.dismissed_finding_ids.includes(finding.id)}
                   canOverride={run.status === 'failed' || run.status === 'succeeded'}
-                  policy={finding.policy_code ? run.policies[finding.policy_code] : undefined}
                   override={latestOverrides.get(finding.id)} open={openId === finding.id}
                   onToggle={() => setSelected(openId === finding.id ? null : finding.id)} />
               </li>
@@ -163,16 +160,14 @@ function ReviewSummary({ execution, onOpenStage, onInspect, severity, onFilterSe
   )
 }
 
-function FindingCard({ finding, product, policy, override, open, onToggle, onLocate, versionId, refresh,
-  legacyCorrections, onInspect, assessed, dismissed, canOverride }: {
+function FindingCard({ finding, execution, override, open, onToggle, onLocate, versionId, refresh,
+  onInspect, assessed, dismissed, canOverride }: {
   finding: Finding
+  execution: Pick<Execution, 'run' | 'product'>
   versionId: string
   refresh: () => void
-  product: ProductSnapshot
-  policy?: PolicySnapshot
   override?: Execution['overrides'][number]
   open: boolean
-  legacyCorrections: boolean
   assessed: boolean
   dismissed: boolean
   canOverride: boolean
@@ -180,7 +175,8 @@ function FindingCard({ finding, product, policy, override, open, onToggle, onLoc
   onToggle: () => void
   onLocate: LocateEvidence
 }) {
-  const { id, severity, title, category, reasoning, evidence, correction, policy_code: code, product_refs: refs, uncertainty } = finding
+  const { id, severity, title, category, reasoning, evidence, policy_code: code, uncertainty } = finding
+  const policy = code ? execution.run.policies[code] : undefined
   return (
     <article className={`finding-card ${open ? 'finding-card-open' : ''}`}>
       <h4>
@@ -201,19 +197,11 @@ function FindingCard({ finding, product, policy, override, open, onToggle, onLoc
       <div id={`finding-${id}`} hidden={!open}>
         {open && (
           <div className="space-y-4 border-t border-line px-4 py-4">
-            <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-muted">{reasoning}</p>
-            {evidence.length > 0 && <div>
-              <h5 className="mb-2 text-xs font-extrabold">Asset evidence</h5>
-              <EvidenceList evidence={evidence} onLocate={onLocate} />
+            <FindingGuidance evidence={evidence} {...findingSuggestion(finding, execution)} onLocate={onLocate} />
+            {reasoning && <div>
+              <h5 className="text-xs font-extrabold">Why it was flagged</h5>
+              <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted">{reasoning}</p>
             </div>}
-            <div className="flex items-start gap-2.5 rounded-md bg-brand-50/70 px-3 py-2.5">
-              <Lightbulb size={16} className="mt-0.5 shrink-0 text-brand-700" aria-hidden="true" />
-              <div className="min-w-0">
-                <h5 className="text-xs font-extrabold text-brand-950">Suggested correction</h5>
-                <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-brand-950">{legacyCorrections
-                  ? 'Rerun checks to review this suggestion against the current regulatory requirements.' : correction}</p>
-              </div>
-            </div>
             {uncertainty && <div className="flex items-start gap-2.5 rounded-md bg-amber-50 px-3 py-2.5 text-amber-950">
               <CircleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
               <div className="min-w-0">
@@ -221,15 +209,7 @@ function FindingCard({ finding, product, policy, override, open, onToggle, onLoc
                 <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed">{uncertainty}</p>
               </div>
             </div>}
-            {(code || refs.length > 0) && (
-              <div>
-                <h5 className="mb-2 flex items-center gap-1.5 text-xs font-extrabold"><BookOpen size={14} aria-hidden="true" /> Cited requirements</h5>
-                <div className="space-y-2">
-                  {code && <PolicyReference code={code} policy={policy} onInspect={() => onInspect(`policy:${code}`)} />}
-                  {refs.map((reference) => <ProductReference key={reference} reference={reference} product={product} />)}
-                </div>
-              </div>
-            )}
+            <FindingRequirements finding={finding} execution={execution} onInspect={onInspect} />
             {override && (
               <div className="rounded-md bg-slate-50 p-3 text-sm">
                 <h5 className="text-xs font-extrabold">Reviewer override · {fieldName(override.disposition)}</h5>

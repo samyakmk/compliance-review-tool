@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Finding, PolicySnapshot } from '../../api'
-import { evidenceLine, evidencePage, prioritizeFindings, textLines } from './reviewDetails'
+import { evidenceLine, evidencePage, findingSuggestion, prioritizeFindings, textLines } from './reviewDetails'
 
 function finding(id: string, severity: Finding['severity']): Finding {
   return { id, severity, category: null, title: id, reasoning: '', correction: '', evidence: [], policy_code: null, product_refs: [], uncertainty: null }
@@ -35,5 +35,34 @@ describe('review navigation', () => {
     expect(evidencePage({ quote: 'Details', locator: 'page 3, visual block 1', page: 3 })).toBe(3)
     expect(evidencePage({ quote: 'Details', locator: 'page 2, text line 1' })).toBe(2)
     expect(evidencePage({ quote: 'Details', locator: 'line 1' })).toBeUndefined()
+  })
+})
+
+describe('finding suggestions', () => {
+  const wording = 'Fixed APRs range from 6.99% to 24.99%.'
+  const product = { disclosures: { 'rate-qualification': { text: wording, condition: 'Place near the APR claim.' } } }
+  const aprFinding: Finding = {
+    ...finding('apr-qualification', 'high'),
+    category: 'disclosure',
+    product_refs: ['term:fixed_apr_min', 'disclosure:rate-qualification'],
+    correction: 'Use the cited requirements to verify changes against the original creative.',
+  }
+
+  it('uses the captured disclosure as the suggestion when the recorded correction is generic', () => {
+    const run = { summary: { regulatory_blockers: [] }, policies: {} }
+    expect(findingSuggestion(aprFinding, { run, product })).toMatchObject({ correction: '', approvedWording: [wording] })
+    const correction = 'Put the full APR range beside the offer.'
+    expect(findingSuggestion({ ...aprFinding, correction }, { run, product }))
+      .toMatchObject({ correction, approvedWording: [wording] })
+  })
+
+  it('keeps captured wording available and flags older regulatory runs for verification', () => {
+    const policy: PolicySnapshot = {
+      kind: 'regulatory', revision: 1, revision_id: 'revision', title: 'APR disclosure', source: 'Test', requirement: wording,
+    }
+    const run = { summary: null, policies: { APR: policy } }
+    expect(findingSuggestion({ ...aprFinding, correction: 'Use old guidance.' }, { run, product })).toMatchObject({
+      correction: '', approvedWording: [wording], verificationNote: expect.stringContaining('Rerun checks'),
+    })
   })
 })

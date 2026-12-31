@@ -1,6 +1,6 @@
 import { ArrowUpRight, Check, FileCheck2, PencilLine } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
-import { api, type Execution, type Outcome, type ReviewMode, type SubmissionDetail } from '../../api'
+import { api, type Execution, type Outcome, type SubmissionDetail } from '../../api'
 import { useResource } from '../../useResource'
 import { RequestError } from '../RequestError'
 import { outcomeNames } from '../ReviewStatus'
@@ -33,17 +33,13 @@ export function DecisionRecord({ submission, onInspect }: {
 }
 
 export function ReviewerDecision({ submission, runId, attempt, refresh, canDecide, waitingForAttempt,
-  approvalBlock, onInspectApproval, onInspectDecision, execution, reviewStateId, mode,
-  handlingSeconds, onMeasuredDecision }: {
+  approvalBlock, onInspectApproval, onInspectDecision, execution, reviewStateId }: {
   submission: SubmissionDetail; runId: string | null; attempt?: number; refresh: () => void
   canDecide: boolean; waitingForAttempt: boolean; approvalBlock?: string
   onInspectApproval?: () => void
   onInspectDecision?: () => void
   execution?: Execution
   reviewStateId?: string | null
-  mode: ReviewMode
-  handlingSeconds: number | null
-  onMeasuredDecision: () => void
 }) {
   const { credential } = useSession()
   const [outcome, setOutcome] = useState<Outcome | ''>('')
@@ -86,7 +82,6 @@ export function ReviewerDecision({ submission, runId, attempt, refresh, canDecid
       ...(outcome === 'escalated' && handoff ? {
         handoff_reviewer_id: handoff.id, expected_reviewer_id: handoff.previous,
       } : {}),
-      ...(handlingSeconds !== null ? { review_mode: mode, handling_seconds: handlingSeconds } : {}),
     })
     if (request.current?.body !== body) request.current = { body, key: crypto.randomUUID() }
     inFlight.current = true
@@ -104,7 +99,6 @@ export function ReviewerDecision({ submission, runId, attempt, refresh, canDecid
       setExpectedDecision(undefined)
       setExpectedReview(undefined)
       setHandoff(undefined)
-      if (handlingSeconds !== null) onMeasuredDecision()
       request.current = undefined
       setSaved(true)
     } catch (error) {

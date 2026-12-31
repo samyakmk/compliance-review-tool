@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session, aliased
 
 from app.api_types import ReviewMetrics, Throughput
 from app.auth import Principal, require_role
+from app.data import submission_overview_query
 from app.models import (
     AuditAction,
     AuditEvent,
@@ -67,11 +68,15 @@ def review_metrics(session: Session, actor: Principal) -> ReviewMetrics:
     d = decisions.c
     latest = v.number == v.latest_number
     approved = and_(latest, d.outcome == Outcome.APPROVED)
+    approval_status = submission_overview_query(actor, approvals_only=True).subquery()
     workflow = (
         select(
             v.demo,
             func.count().filter(latest).label("submissions"),
             func.count().filter(approved).label("approvals"),
+            func.count().filter(
+                approval_status.c.approval_needs_review.is_(True),
+            ).label("approvals_needing_review"),
             func.count().filter(and_(latest, v.number > 1)).label("revised_submissions"),
             func.count().filter(v.number > 1).label("revisions"),
             func.count(d.version_id).label("decided_versions"),
@@ -85,6 +90,7 @@ def review_metrics(session: Session, actor: Principal) -> ReviewMetrics:
         )
         .select_from(versions)
         .outerjoin(decisions, d.version_id == v.id)
+        .outerjoin(approval_status, approval_status.c.version_id == v.id)
         .group_by(v.demo)
         .subquery()
     )

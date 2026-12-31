@@ -21,7 +21,7 @@ from app.models import (
     Stage,
 )
 
-ENGINE_VERSION = "clearpath-review-v8"
+ENGINE_VERSION = "clearpath-review-v10"
 
 type FindingCategory = Literal["product_terms", "disclosure", "misleading_claim", "presentation"]
 type SourceKind = Literal["text", "pdf_text", "visual", "supporting_text"]
@@ -42,6 +42,7 @@ class AssetSource:
     filename: str
     media_type: str
     content: bytes = field(repr=False)
+    drive_link_number: int | None = None
 
 
 @dataclass(frozen=True)

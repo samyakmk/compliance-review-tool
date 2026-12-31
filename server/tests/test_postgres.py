@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 import pytest
 from alembic import command
 from alembic.config import Config
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Client
 from openai.types.responses import ResponseInputContentParam
 from pydantic import Secret, SecretStr
 from review_examples import asset as review_asset_fixture
@@ -52,9 +52,16 @@ from app.data import (
 )
 from app.db import create_database_engine, parse_postgres_url
 from app.demo import EXAMPLES, DemoVersion, demo_inputs, finish_demo_run, seed_demo_submissions
-from app.engine import worker
+from app.engine import pipeline, worker
 from app.engine.provider import OpenAIReviewModel
-from app.engine.types import ENGINE_VERSION, Journal, ReviewError, Scope, StructuredOutput
+from app.engine.types import (
+    ENGINE_VERSION,
+    AssetSource,
+    Journal,
+    ReviewError,
+    Scope,
+    StructuredOutput,
+)
 from app.engine.worker import (
     execute_review,
     process_next_review,
@@ -734,6 +741,34 @@ async def test_regulatory_approval_and_override_gate(
                      "expected_override_id": None}
         denied = await c.post(f"{base}/decisions", headers=reviewer, json=approval)
         assert denied.status_code == 409
+        execution_url = f"{base}/reviews/{first['run_id']}"
+        assessments_url = f"{execution_url}/assessments"
+        assessment = {
+            "target": "policy:QA-REG", "judgment": "issue",
+            "reason": "The required sentence is missing from the original email.",
+            "expected_assessment_id": None,
+        }
+        issue = await c.post(
+            assessments_url, json=assessment, headers={**reviewer, "Idempotency-Key": "confirm"},
+        )
+        assert issue.status_code == 201, issue.text
+        manual = {**assessment, "target": "summary", "judgment": "cleared",
+                  "reason": "Reviewed the original email."}
+        missing_evidence = await c.post(
+            assessments_url, json=manual, headers={**reviewer, "Idempotency-Key": "no-evidence"},
+        )
+        assert missing_evidence.status_code == 422
+        overall = await c.post(
+            assessments_url, json={**manual, "evidence": "Original email, line 1."},
+            headers={**reviewer, "Idempotency-Key": "manual-review"},
+        )
+        assert overall.status_code == 201, overall.text
+        still_held = await c.post(f"{base}/decisions", headers=reviewer, json=approval)
+        assert still_held.status_code == 409
+        execution = (await c.get(execution_url, headers=reviewer)).json()
+        assert {item["target"] for item in execution["approval_issues"]} == {
+            "policy:QA-REG", f"finding:{finding['id']}",
+        }
         changed_severity = await c.post(
             f"{base}/reviews/{first['run_id']}/assessments",
             headers={**reviewer, "Idempotency-Key": "reg-severity"},
@@ -908,6 +943,8 @@ async def test_supervisor_resolves_checks_and_rechecks_stale_catalog(
         reopened = (await c.get(detail, headers=reviewer)).json()
         assert reopened["catalog_stale"] and reopened["approval_needs_review"]
         assert reopened["outcome"] == "approved"
+        metrics = (await c.get("/api/reviews/metrics", headers=reviewer)).json()["recorded"]
+        assert metrics["approvals"] == metrics["approvals_needing_review"] == 1
         stale_catalog = await c.post(
             f"{base}/decisions", json=approval,
             headers={**reviewer, "Idempotency-Key": "stale-product"},
@@ -1305,7 +1342,7 @@ def test_worker_retries_a_transient_failure_after_persisting_partial_results(
 
 @pytest.mark.anyio
 async def test_submission_and_revision_with_multiple_files_and_drive_links(
-    postgres: tuple[sessionmaker[Session], Config],
+    postgres: tuple[sessionmaker[Session], Config], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     factory, _ = postgres
     form, tokens = _submission_form(factory)
@@ -1313,7 +1350,15 @@ async def test_submission_and_revision_with_multiple_files_and_drive_links(
     reviewer = _bearer(tokens[REVIEWER])
     affiliate = _bearer(tokens[AFFILIATE])
     drive = "https://drive.google.com/drive/folders/example?resourcekey=example"
-    doc = "https://docs.google.com/document/d/example/edit?usp=sharing"
+    doc = "https://drive.google.com/file/d/example/view?usp=sharing"
+
+    def download(_client: Client, url: str, number: int, _deadline: float) -> AssetSource:
+        if url == drive:
+            raise ReviewError("drive_link_type", "Use an individual Drive file.")
+        assert url == doc
+        return AssetSource("linked.txt", "text/plain", b"Borrow up to $80,000.", number)
+
+    monkeypatch.setattr(pipeline, "download_asset", download)
     files = [
         ("file", ("intro.txt", b"Explore your offer.", "text/plain")),
         ("file", ("terms.txt", b"Borrow up to $70,000.", "text/plain")),
@@ -1327,6 +1372,9 @@ async def test_submission_and_revision_with_multiple_files_and_drive_links(
             ("google_drive_url", (None, "https://drive.google.com.example.com/file/d/example")),
         ])
         assert invalid.status_code == 422
+        empty = await client.post("/api/submissions", headers=headers,
+                                  files=[(key, (None, value)) for key, value in form.items()])
+        assert empty.status_code == 422
         too_many = await client.post(
             "/api/submissions", headers=headers, data=form, files=[links[0]] * 11,
         )
@@ -1363,6 +1411,11 @@ async def test_submission_and_revision_with_multiple_files_and_drive_links(
             anchor["locator"] == "File 2 · line 1"
             for finding in review["findings"] for anchor in finding["evidence"]
         )
+        assert "Google Drive link 1 needs manual review" in str(review["run"]["summary"])
+        assert any(
+            anchor["locator"] == "Google Drive link 2 · line 1"
+            for anchor in review["steps"][0]["evidence"]
+        )
 
         revision_form = {key: form[key] for key in ("title", "channel", "audience", "context")}
         revision = await client.post(
@@ -1372,10 +1425,14 @@ async def test_submission_and_revision_with_multiple_files_and_drive_links(
         assert revision.status_code == 202, revision.text
         new = revision.json()
         assert process_next_review(factory, model=model)
-        assert len(model.requests) == 1
         execution_url = new["progress_url"].removesuffix("/progress")
         review = (await client.get(execution_url, headers=reviewer)).json()
-        assert review["run"]["error"].startswith("manual_review_required:")
+        assert review["run"]["status"] == "succeeded"
+        assert len(model.requests) == 2
+        assert any(
+            anchor["locator"] == "Google Drive link 1 · line 1"
+            for finding in review["findings"] for anchor in finding["evidence"]
+        )
         history = (await client.get(f"{submission_url}/versions", headers=growth)).json()
         assert history[0]["google_drive_only"] and not history[0]["files"]
         assert history[0]["google_drive_links"] == [doc]
@@ -1695,7 +1752,6 @@ async def test_throughput_uses_persisted_attempts_and_decisions(
             session, reviewer, submitted.version_id, Outcome.APPROVED, "Final placement confirmed.",
             review_mode=ReviewMode.ASSISTED, handling_seconds=35,
         )
-        queue_review(session, reviewer, submitted.version_id, engine_version=ENGINE_VERSION)
         run = session.get_one(ReviewRun, submitted.run_id)
         submission = session.get_one(Submission, submitted.submission_id)
         version = session.get_one(SubmissionVersion, submitted.version_id)
@@ -1709,6 +1765,10 @@ async def test_throughput_uses_persisted_attempts_and_decisions(
         assert (await c.get(url)).status_code == 401
         for token in (submitter_token, admin_token):
             assert (await c.get(url, headers=_bearer(token))).status_code == 403
+        current = (await c.get(url, headers=_bearer(reviewer_token))).json()["recorded"]
+        assert current["approvals"] == 1 and current["approvals_needing_review"] == 0
+        with factory.begin() as session:
+            queue_review(session, reviewer, submitted.version_id, engine_version=ENGINE_VERSION)
         response = await c.get(url, headers=_bearer(reviewer_token))
         assert response.status_code == 200, response.text
         report = response.json()
@@ -1723,6 +1783,7 @@ async def test_throughput_uses_persisted_attempts_and_decisions(
         assert demo["median_automation_seconds"] is None and demo["median_approval_seconds"] is None
         recorded = report["recorded"]
         assert recorded["submissions"] == recorded["approvals"] == 1
+        assert recorded["approvals_needing_review"] == 1
         assert recorded["decisions"] == 2 and recorded["decided_versions"] == 1
         assert recorded["assignments"] == recorded["reruns"] == 1
         assert recorded["attempts"] == 2 and recorded["successful_attempts"] == 1
@@ -1740,6 +1801,7 @@ async def test_throughput_uses_persisted_attempts_and_decisions(
         revised = (await c.get(url, headers=_bearer(reviewer_token))).json()["recorded"]
         assert revised["submissions"] == revised["revised_submissions"] == revised["revisions"] == 1
         assert revised["approvals"] == 0 and revised["median_approval_seconds"] is None
+        assert revised["approvals_needing_review"] == 0
 
 
 @pytest.mark.anyio
@@ -2028,6 +2090,22 @@ async def test_demo_drafts_use_openai_and_preserve_manual_writes(
             "terms": PRODUCTS[0].terms, "claims": PRODUCTS[0].claims,
             "disclosures": PRODUCTS[0].disclosures,
         }
+
+        def sample_default(
+            scenarios: tuple[demo_drafts.Scenario, ...], *, weights: tuple[int, ...],
+        ) -> list[demo_drafts.Scenario]:
+            assert dict(zip(scenarios, weights, strict=True)) == {
+                "qualified": 10, "mismatch": 40, "omission": 40, "judgment": 10,
+            }
+            return ["mismatch"]
+
+        monkeypatch.setattr(demo_drafts, "choices", sample_default)
+        automatic = await client.post(prefix + "campaign", headers=submitter, json={
+            "product_id": loan["id"],
+        })
+        assert automatic.status_code == 200
+        assert automatic.json()["scenario"] == "mismatch"
+        assert demo_drafts.SCENARIOS["mismatch"] in calls[-1][1]
 
         queue = (await client.get("/api/submissions", headers=reviewer)).json()
         own = next(item for item in queue if item["title"] == "Make room for what's next")

@@ -69,6 +69,7 @@ class SubmissionSummary(BaseModel):
 class Throughput(BaseModel):
     submissions: int = 0
     approvals: int = 0
+    approvals_needing_review: int = 0
     revised_submissions: int = 0
     revisions: int = 0
     decided_versions: int = 0

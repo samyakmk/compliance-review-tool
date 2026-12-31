@@ -246,31 +246,38 @@ def approval_issues(
 ) -> list[ApprovalIssue]:
     latest = state.latest
     manual = latest.get(MANUAL)
-    if manual and manual.id == state.revision and manual.judgment == ReviewJudgment.CLEARED:
-        return []
+    manual_complete = bool(
+        manual and manual.id == state.revision
+        and manual.judgment == ReviewJudgment.CLEARED and manual.evidence.strip()
+    )
     issues = {
         target: ApprovalIssue(target, "Resolve the reviewer’s open assessment")
         for target, item in latest.items()
         if item.judgment in {ReviewJudgment.ISSUE, ReviewJudgment.UNCERTAIN}
     }
-    if run.status != RunStatus.SUCCEEDED:
+    if run.status != RunStatus.SUCCEEDED and not manual_complete:
         issues[MANUAL] = ApprovalIssue(MANUAL, "Record a manual review of this attempt")
-        return list(issues.values())
     summary = run.summary or {}
-    if summary.get("manual_asset_review_required") is True:
+    if summary.get("manual_asset_review_required") is True and not manual_complete:
         issues[MANUAL] = ApprovalIssue(MANUAL, "Record a manual review of the submitted assets")
     regulatory = {
         code for code, item in run.policies.items() if item["kind"] == PolicyKind.REGULATORY
     }
     blockers = _list(summary.get("regulatory_blockers"))
-    if regulatory and not isinstance(summary.get("regulatory_blockers"), list):
-        # Read the original assessments when an older attempt predates the summary field.
-        results = {step.position: step.result or {} for step in steps}
-        context = results.get(Stage.CHECK_MISLEADING_CONTENT, {})
+    legacy_summary = run.status == RunStatus.SUCCEEDED and not isinstance(
+        summary.get("regulatory_blockers"), list,
+    )
+    coverage: dict[str, JsonValue] = {}
+    if regulatory and (legacy_summary or (manual_complete and blockers)):
+        context = next((step.result or {} for step in steps
+                        if step.position == Stage.CHECK_MISLEADING_CONTENT), {})
         coverage = {
             str(row.get("key")): row.get("status") for row in _rows(context.get("policies"))
         }
-        unreadable = results.get(Stage.EXTRACT_CONTENT, {}).get("unreadable_pages")
+    if regulatory and legacy_summary:
+        # Read the original assessments when an older attempt predates the summary field.
+        unreadable = next(((step.result or {}).get("unreadable_pages") for step in steps
+                           if step.position == Stage.EXTRACT_CONTENT), None)
         unresolved = set(_list(summary.get("unresolved_requirements")))
         blockers = sorted(code for code in regulatory if (
             not isinstance(unreadable, list) or unreadable or code in unresolved
@@ -278,9 +285,12 @@ def approval_issues(
         ))
     clear = {target for target, item in latest.items() if item.judgment == ReviewJudgment.CLEARED}
     dispositions = {item.finding_id: item for item in overrides}
+    finding_policies = {finding.policy_code for finding in findings}
     for code in blockers:
         target = f"policy:{code}"
-        if target not in clear:
+        if target not in clear and (
+            not manual_complete or coverage.get(code) == "issue" or code in finding_policies
+        ):
             issues[target] = ApprovalIssue(target, f"Resolve regulatory assessment {code}")
     internal = set(_list(summary.get("internal_conflicts")))
     for finding in findings:

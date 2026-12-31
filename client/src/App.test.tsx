@@ -12,9 +12,12 @@ describe('ClearPath profile picker', () => {
     expect(markup).not.toContain('<aside')
   })
 
-  it('offers the policy reference to reviewers and policy administrators', () => {
-    expect(profileTools('reviewer').map(({ path }) => path)).toEqual(['/queue', '/policies'])
+  it('includes the review workspace in the reviewer sidebar', () => {
+    expect(profileTools('reviewer').map(({ path }) => path)).toEqual(['/queue', '/reviews', '/policies'])
     expect(profileDestination('reviewer')).toBe('/queue')
+    expect(profileDestination('reviewer', '/reviews')).toBe('/reviews')
+    expect(profileDestination('submitter', '/reviews')).toBe('/submit')
+    expect(profileDestination('policy_admin', '/reviews')).toBe('/policies')
     expect(profileDestination('reviewer', '/policies')).toBe('/policies')
     expect(profileDestination('policy_admin', '/policies')).toBe('/policies')
     expect(profileDestination('submitter', '/policies')).toBe('/submit')

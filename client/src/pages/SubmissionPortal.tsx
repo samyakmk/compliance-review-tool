@@ -73,7 +73,7 @@ function SubmissionForm() {
   const [generatedCopy, setGeneratedCopy] = useState<string>()
   const [uploadError, setUploadError] = useState<unknown>()
   const [uploading, setUploading] = useState(false)
-  const [receipt, setReceipt] = useState<{ accepted: ReviewAccepted; title: string; linksOnly: boolean }>()
+  const [receipt, setReceipt] = useState<{ accepted: ReviewAccepted; title: string }>()
   const pendingKey = useRef<string | undefined>(undefined)
   const inFlight = useRef(false)
 
@@ -121,13 +121,13 @@ function SubmissionForm() {
     setUploadError(undefined)
     try {
       await attachDemoAsset(form, 'demo-campaign')
-      const { linksOnly } = prepareAssets(form)
+      prepareAssets(form)
       const accepted = await api<ReviewAccepted>(credential, '/api/submissions', {
         method: 'POST',
         body: form,
         headers: { 'Idempotency-Key': pendingKey.current },
       })
-      setReceipt({ accepted, title, linksOnly })
+      setReceipt({ accepted, title })
       pendingKey.current = undefined
     } catch (error) {
       setUploadError(error)
@@ -217,8 +217,8 @@ function SubmissionForm() {
       <aside className="panel p-5">
         <h2 className="panel-title">After you submit</h2>
         <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm leading-6 text-muted">
-          <li>ClearPath checks claims, product terms and disclosures in uploaded files.</li>
-          <li>A reviewer opens any Google Drive links, inspects the evidence and records a decision.</li>
+          <li>ClearPath checks claims, product terms and disclosures in files and accessible Google Drive links.</li>
+          <li>A reviewer inspects the assets and evidence, then records a decision.</li>
           <li>Open the submission link to check progress and see the decision.</li>
         </ol>
       </aside>
@@ -226,17 +226,17 @@ function SubmissionForm() {
   )
 }
 
-function SubmissionReceipt({ accepted, title, linksOnly, reset }: {
-  accepted: ReviewAccepted; title: string; linksOnly: boolean; reset: () => void
+function SubmissionReceipt({ accepted, title, reset }: {
+  accepted: ReviewAccepted; title: string; reset: () => void
 }) {
   const { credential } = useSession()
-  const attempts = useResource<Run[]>(credential, linksOnly ? null : `/api/versions/${accepted.version_id}/reviews`, 3500)
+  const attempts = useResource<Run[]>(credential, `/api/versions/${accepted.version_id}/reviews`, 3500)
   const runId = attempts.data?.[0]?.id
   const path = runId && runId !== accepted.run_id
     ? `/api/versions/${accepted.version_id}/reviews/${runId}/progress`
     : accepted.progress_url
   const activeStatus = attempts.data?.[0]?.status ?? accepted.run_status
-  const progress = useResource<Progress>(credential, linksOnly ? null : path, activeStatus === 'queued' || activeStatus === 'running' ? 1750 : 0)
+  const progress = useResource<Progress>(credential, path, activeStatus === 'queued' || activeStatus === 'running' ? 1750 : 0)
   const status = progress.data?.run.status ?? activeStatus
 
   return (
@@ -251,7 +251,7 @@ function SubmissionReceipt({ accepted, title, linksOnly, reset }: {
       <div className="space-y-4 p-5 sm:p-6">
         {attempts.error !== undefined && <RequestError error={attempts.error} retry={attempts.refresh} />}
         {progress.error !== undefined && <RequestError error={progress.error} retry={progress.refresh} />}
-        <SubmissionProgress status={status} linksOnly={linksOnly}
+        <SubmissionProgress status={status}
           completed={progress.data?.steps.filter(({ status }) => status === 'succeeded').length ?? 0}
           total={progress.data?.total_steps ?? 7} />
       </div>

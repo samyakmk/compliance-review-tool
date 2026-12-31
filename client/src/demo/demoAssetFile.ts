@@ -59,16 +59,14 @@ async function renderCreative(copy: string) {
 }
 
 export async function attachDemoAsset(form: FormData, name: string) {
-  const input = form.get('demo_copy')
-  if (typeof input !== 'string') return
-  const copy = input.trim()
-  if (!copy) throw new ApiError(422, 'Enter the marketing copy.')
+  const copy = String(form.get('demo_copy') ?? '').trim()
   const image = form.get('demo_format') === 'png'
+  form.delete('demo_copy')
+  form.delete('demo_format')
+  if (!copy) return
   const filename = name + (image ? '.png' : '.txt')
   const file = image
     ? new File([await renderCreative(copy)], filename, { type: 'image/png' })
     : new File([copy + '\n'], filename, { type: 'text/plain' })
   form.set('file', file)
-  form.delete('demo_copy')
-  form.delete('demo_format')
 }

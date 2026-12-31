@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from hashlib import sha256
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -144,6 +144,17 @@ def submission_overview(
     *, include_history: bool = False, own: bool = False,
 ) -> list[RowMapping]:
     """Read version summaries, latest attempts and decisions in one database snapshot."""
+    query = submission_overview_query(
+        actor, submission_id, include_history=include_history, own=own,
+    )
+    return list(session.execute(query).mappings())
+
+
+def submission_overview_query(
+    actor: Principal, submission_id: UUID | None = None, *, include_history: bool = False,
+    own: bool = False, approvals_only: bool = False,
+) -> Select[Any]:
+    """Use the same approval status for the queue and aggregate metrics."""
     scope = _submission_query(actor)
     if submission_id is None:
         require_role(actor, Role.SUBMITTER if own else Role.REVIEWER)
@@ -222,6 +233,23 @@ def submission_overview(
             judgment_changed,
         ),
     )
+    version_filter = version.submission_id == Submission.id if include_history else (
+        version.id == latest_version
+    )
+    query = (
+        scope.select_from(Submission)
+        .join(version, version_filter)
+        .join(Organization, Organization.id == Submission.organization_id)
+        .join(Product, Product.id == Submission.product_id)
+        .outerjoin(attempt, attempt.id == latest_attempt)
+        .outerjoin(decision, decision.id == latest_decision)
+    )
+    if approvals_only:
+        return query.with_only_columns(
+            version.id.label("version_id"),
+            func.coalesce(requires_recheck, False).label("approval_needs_review"),
+        ).where(decision.outcome == Outcome.APPROVED)
+
     needs_verification = and_(
         attempt.status == RunStatus.SUCCEEDED,
         or_(
@@ -261,14 +289,11 @@ def submission_overview(
         .correlate(version, attempt)
         .lateral()
     )
-    version_filter = version.submission_id == Submission.id if include_history else (
-        version.id == latest_version
-    )
     ordering = (version.number.desc(),) if include_history else (
         version.created_at.desc(), Submission.id,
     )
     query = (
-        scope.with_only_columns(
+        query.with_only_columns(
             Submission.id, Submission.product_id, ProductRevision.name.label("product_name"),
             Organization.name.label("organization_name"),
             Organization.kind.label("organization_kind"),
@@ -287,16 +312,10 @@ def submission_overview(
                 (findings.c.severity_rank == 1, Severity.LOW.value),
             ).label("severity"),
         )
-        .select_from(Submission)
-        .join(version, version_filter)
-        .join(Organization, Organization.id == Submission.organization_id)
-        .join(Product, Product.id == Submission.product_id)
         .outerjoin(reviewer, reviewer.id == Submission.reviewer_id)
-        .outerjoin(attempt, attempt.id == latest_attempt)
         .join(ProductRevision, ProductRevision.id == func.coalesce(
             attempt.product_revision_id, current_product,
         ))
-        .outerjoin(decision, decision.id == latest_decision)
         .join(steps, true())
         .join(findings, true())
         .order_by(*ordering)
@@ -310,7 +329,7 @@ def submission_overview(
             decision.reason.label("decision_reason"),
             decision.created_at.label("decided_at"),
         ).outerjoin(Asset, Asset.id == version.asset_id)
-    return list(session.execute(query).mappings())
+    return query
 
 
 def _submission(

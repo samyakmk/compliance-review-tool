@@ -7,7 +7,7 @@ Use the three preset profiles on the local fictional database. Run `npm run db -
 1. **Submitter.** Upload [Make room v1](../server/app/demo_assets/make-room-v1.png) as **Demo – Make room**. Select **ClearPath Flex Personal Loan** and **Email**. Use “Existing customers” as the audience and “Spring email linking to the rate-check page” as the purpose. Open **Track this submission** to watch the automated checks.
 2. **Reviewer.** Log out and select Reviewer. Search **Demo – Make room** in **Review queue**. Open the wrong-APR finding and follow its quote to the source asset. Compare the advertised 5.99% to the captured 6.99% minimum. Open **Requirements** and **Execution history** to show the policy revision and the seven persisted stages. Request changes with the $35,000 maximum, the 6.99% starting APR, and the full APR range and qualifying factors beside the claim.
 3. **Submitter.** Reopen **Demo – Make room** from **My submissions**, read the decision, and use **Upload a revision** with [Make room v2](../server/app/demo_assets/make-room-v2.png). The revised image keeps the offer, corrects the numbers, and includes both disclosures.
-4. **Reviewer.** Open the revised submission after its checks finish. Choose **Compare versions** and **Compare original assets**. Show the changed copy and resolved findings. Approve version 2 after verifying the corrected offer, then open **Audit trail**. Return to the queue and expand **Operational metrics** to see the recorded attempts, one revision, two decisions, and elapsed approval time.
+4. **Reviewer.** Open the revised submission after its checks finish. Choose **Compare versions** and **Compare original assets**. Show the changed copy and resolved findings. Approve version 2 after verifying the corrected offer, then open **Audit trail** to see the decisions for both versions.
 5. **Reviewer.** Open **Northline Seller-ready guide**. Read the dismissed finding and the reviewer’s rationale. Check the paid partnership label before the CTA and the scope of the estimate disclosure. The phrase “proof you’re ready to buy” still needs human judgment about how a buyer might understand the estimate.
 6. **Policy Administrator.** Find **DSC-01** in **Policy library**. Open **New policy revision**, clarify that the full APR range and qualification belong beside a numerical teaser, and select **Publish revision**. Show the revision history. Back as Reviewer, use **Rerun checks** on the loan to see the new revision in **Requirements**. Select the prior attempt to show the policy revision captured before publication.
 
@@ -17,7 +17,7 @@ Use **Log out** in the sidebar to switch profiles. For an offline presentation, 
 
 ## Generate drafts in the demo
 
-- **Submitter.** Select **Generate campaign** to fill the form with a sample campaign. The generator automatically picks a compliance scenario for each draft. Select a product first to use it, or leave it blank to draw from the current catalog. Edit the copy and choose plain text or PNG before submitting. On a submitted campaign, **Generate revised asset** uses the current product and available reviewer feedback to draft replacement copy.
+- **Submitter.** Select **Generate campaign** to fill the form with a sample campaign. The generator asks for an incorrect product claim 40% of the time, a missing disclosure 40%, an ambiguous claim for reviewer judgment 10%, and a clean draft 10%. Select a product first to use it, or leave it blank to draw from the current catalog. Edit the copy and choose plain text or PNG before submitting. On a submitted campaign, **Generate revised asset** uses the current product and available reviewer feedback to draft replacement copy.
 - **Policy Administrator.** Use **Generate catalog draft** in a new product or policy form, or while editing a current revision. New drafts use fictional terms and sources. Revision drafts add guidance to the existing record.
 
 In the local demo, these buttons call OpenAI using the server's configured `OPENAI_API_KEY`. Campaign drafting sends the relevant fictional catalog terms and requirements. Revision drafting also sends the original creative and reviewer feedback. The response fills an editable form. Submit or publish it when ready. Reviewers enter decisions, override rationales, and assignments themselves.
@@ -35,15 +35,7 @@ In the local demo, these buttons call OpenAI using the server's configured `OPEN
 
 The image-only PDF exports preserve visible copy and layout. The six visual campaigns and three text examples use audited fictional assessments. The seed checks asset hashes, pins the audited catalog editions, and persists every review stage. Reviewer-initiated reruns use the current catalog. See the [campaign audit](fictional-compliance.md#seeded-campaign-audit).
 
-## Reading the metrics
-
-**Operational metrics** covers the database’s full history. A successful attempt is a completed automated run. A screened version is counted once even if it has several successful attempts. Reviewer actions count recorded decisions, overrides, assignments, and reviewer-initiated reruns. Approval counts use the latest version and its current decision.
-
-Recorded workflow uses successful worker start and finish timestamps for median automation runtime. Time to first decision starts at each decided version’s upload. Time to approval starts at the original submission and ends at the current approval. The fictional demonstration history shows scripted lifecycle counts. Timestamps on the audited examples serve audit ordering. Older installs can also show timings from preserved historical OpenAI captures.
-
-The illustrative baseline assumes **30 minutes of manual screening per successfully screened version**. Timed decisions appear separately as median active handling time by screening mode with sample counts.
-
-To compare reviewer effort, use identical copies of several fictional assets. Give each copy to independent reviewers, or alternate which mode different reviewers get first. Use **Time a screening session** before inspecting the asset. **Manual screening** hides automated results while the reviewer inspects the original and catalog. **Assisted screening** exposes the findings and evidence. Pause the timer when screening ends, then record the decision to save the elapsed time. Compare active time and decision agreement on the same assets, including the clean and ambiguous cases. The demo contains no measurements of ClearPath staff time.
+## Run the provider evaluation
 
 Re-run the opt-in provider evaluation with the configured server key.
 

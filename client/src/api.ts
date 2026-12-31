@@ -8,7 +8,6 @@ export type Channel = 'email' | 'paid_social' | 'landing_page' | 'print' | 'othe
 export type Severity = 'high' | 'medium' | 'low'
 export type Disposition = 'dismissed' | 'reinstated'
 export type Outcome = 'approved' | 'changes_requested' | 'escalated'
-export type ReviewMode = 'assisted' | 'manual'
 export type ReviewJudgment = 'cleared' | 'issue' | 'uncertain' | 'use_automation'
 
 export type Account = {
@@ -56,38 +55,6 @@ export type Submission = {
   approval_needs_review?: boolean
   needs_verification?: boolean
   google_drive_only?: boolean
-}
-
-export type Throughput = {
-  submissions: number
-  approvals: number
-  revised_submissions: number
-  revisions: number
-  decided_versions: number
-  decisions: number
-  overrides: number
-  assignments: number
-  reruns: number
-  attempts: number
-  successful_attempts: number
-  failed_attempts: number
-  screened_versions: number
-  worker_timed_attempts: number
-  demo_captures: number
-  median_first_decision_seconds: number | null
-  median_approval_seconds: number | null
-  median_automation_seconds: number | null
-  median_demo_capture_seconds: number | null
-  assisted_samples: number
-  manual_samples: number
-  median_assisted_handling_seconds: number | null
-  median_manual_handling_seconds: number | null
-}
-
-export type ReviewMetrics = {
-  recorded: Throughput
-  demo: Throughput
-  manual_minutes_per_version: number
 }
 
 export type UploadedAsset = {

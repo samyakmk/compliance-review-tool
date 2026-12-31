@@ -41,7 +41,6 @@ export function prepareAssets(form: FormData) {
     form.append('file', file.type === uploadType ? file : file.slice(0, file.size, uploadType), file.name)
   }
   for (const link of links) form.append('google_drive_url', link)
-  return { linksOnly: files.length === 0 }
 }
 
 export function AssetUploadField({ children, initialLinks = [], onClearFiles }: {
@@ -52,7 +51,7 @@ export function AssetUploadField({ children, initialLinks = [], onClearFiles }: 
   return (
     <div className="rounded-lg border border-dashed border-slate-300 bg-canvas p-4">
       <h3 className="text-sm font-extrabold">Marketing assets</h3>
-      <p className="mt-1 text-xs text-muted">Add up to {maxAssets} files and links in total.</p>
+      <p className="mt-1 text-xs text-muted">Add at least one file or Google Drive link, up to {maxAssets} total.</p>
       {children || <FileChooser onClear={onClearFiles} />}
       <label className="field-label mt-4">
         Google Drive links
@@ -61,7 +60,7 @@ export function AssetUploadField({ children, initialLinks = [], onClearFiles }: 
           aria-describedby={`${id}-drive-help`} />
       </label>
       <p id={`${id}-drive-help`} className="mt-2 text-xs text-muted">
-        One link per line. Share Drive files, folders, Docs, Sheets, Slides or Forms with your reviewer.
+        One link per line. Automated checks can read individual Drive files, Docs, Sheets, Slides or Drawings that anyone with the link can open and download. Restricted links and folders require manual review.
       </p>
     </div>
   )

@@ -4,7 +4,7 @@ from base64 import b64encode
 from collections.abc import Callable
 from datetime import date, timedelta
 from json import dumps
-from random import choice
+from random import choice, choices
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -56,13 +56,14 @@ SCENARIOS: dict[Scenario, str] = {
         "the triggering claims, using the approved disclosure wording when available."
     ),
     "mismatch": (
-        "Include exactly one plausible but deliberately incorrect numerical claim that can "
-        "be checked against a specific approved term. Keep other terms and disclosures accurate."
+        "Choose an approved numerical term from the supplied product. In the creative, advertise "
+        "a different plausible value for that term as part of the offer. Keep all other claims "
+        "and disclosures accurate."
     ),
     "omission": (
-        "Make a factually correct claim that triggers a product disclosure, then deliberately "
-        "omit that one disclosure. Include other triggered disclosures. Do not announce the "
-        "omission."
+        "Make a factually correct claim that triggers an applicable product disclosure, then "
+        "deliberately omit that one disclosure from the creative, including any paraphrase of "
+        "it. Include other triggered disclosures. Do not announce the omission."
     ),
     "judgment": (
         "Include a plausible ambiguous implication for a human to assess in context. Keep factual "
@@ -76,12 +77,13 @@ Write actual customer-facing marketing copy for the supplied channel and audienc
 short headline, offer, any disclosures requested by the scenario, and a single call to action.
 Use short paragraphs with line breaks. For affiliate placement include a paid partnership
 disclosure before the call to action. Never mention the scenario, compliance tests or policy IDs
-in the creative. Use the supplied product's name and terms. Apply regulatory disclosure
-triggers from the supplied catalog independently from ClearPath's copy standards. Avoid a
-triggering claim if the catalog lacks the facts needed for the accompanying disclosures,
-except where the selected scenario asks for a deliberate omission. For rewards-only ads,
-omit annual fee and APR claims unless all applicable credit disclosures can be supplied.
-Keep the copy under 1,800 characters.
+in the creative or campaign metadata. Use the supplied product's name and follow its approved
+terms and disclosures except where the scenario asks for a deliberate issue. Apply regulatory
+disclosure triggers from the supplied catalog independently from ClearPath's copy standards.
+Avoid a triggering claim if the catalog lacks the facts needed for the accompanying disclosures,
+except where the selected scenario asks for a deliberate omission. For rewards-only ads, omit
+annual fee and APR claims unless all applicable credit disclosures can be supplied. Keep the
+copy under 1,800 characters.
 """
 
 PRODUCT_TERMS: dict[Category, str] = {
@@ -266,7 +268,8 @@ def campaign(
         if organization.kind == OrganizationKind.AFFILIATE
         else (Channel.EMAIL, Channel.PAID_SOCIAL, Channel.LANDING_PAGE, Channel.PRINT),
     )
-    scenario: Scenario = data.scenario if data.scenario else choice(tuple(SCENARIOS))
+    scenario_options: tuple[Scenario, ...] = ("qualified", "mismatch", "omission", "judgment")
+    scenario = data.scenario or choices(scenario_options, weights=(10, 40, 40, 10))[0]
     product_id = product.id
     context: dict[str, object] = {
         "product": product_context(product_entry(product, revision)),

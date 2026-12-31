@@ -56,7 +56,6 @@ See the [profile-switch walkthrough](../README.md#try-the-submission-and-review-
 
 - Seed realistic compliant, noncompliant, and ambiguous marketing assets.
 - Test the complete submission-to-approval workflow.
-- Demonstrate throughput improvements using review duration, revisions, and manual actions required.
 - Deploy the application and publish the GitHub repository.
 
 **Build priority** — Make the automated review engine and human supervisory workspace exceptional. The remaining functionality supports that core experience.

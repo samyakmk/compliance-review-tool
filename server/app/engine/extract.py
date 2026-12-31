@@ -113,12 +113,11 @@ def _validate_blocks(blocks: list[Block]) -> None:
         raise ReviewError("extraction_failed", "Extracted text contains a NUL character.")
 
 
-def extract_materials(
-    source: AssetSource, model: ReviewModel, supporting_material: str,
-    additional_sources: tuple[AssetSource, ...] = (),
+def assemble_materials(
+    sources: list[tuple[AssetSource, Document]], supporting_material: str,
 ) -> Document:
-    document = (extract_files((source, *additional_sources), model) if additional_sources
-                else extract(source, model))
+    document = (sources[0][1] if len(sources) == 1 and sources[0][0].drive_link_number is None
+                else _combine(sources))
     if not supporting_material.strip():
         return document
     supplementary = [
@@ -130,20 +129,21 @@ def extract_materials(
     return replace(document, blocks=blocks)
 
 
-def extract_files(sources: tuple[AssetSource, ...], model: ReviewModel) -> Document:
+def _combine(sources: list[tuple[AssetSource, Document]]) -> Document:
     blocks: list[Block] = []
     media: list[ResponseInputContentParam] = []
     unreadable_pages: list[int] = []
     page_count = 0
-    for position, source in enumerate(sources, 1):
-        document = extract(source, model)
+    for position, (source, document) in enumerate(sources, 1):
+        label = (f"Google Drive link {source.drive_link_number}" if source.drive_link_number
+                 else f"File {position}")
         blocks.extend(replace(
-            block, id=f"F{position}-{block.id}", locator=f"File {position} · {block.locator}",
-            file_number=position,
+            block, id=f"F{position}-{block.id}", locator=f"{label} · {block.locator}",
+            file_number=position if len(sources) > 1 else None,
         ) for block in document.blocks)
         if isinstance(document.media, dict):
             media.extend((
-                {"type": "input_text", "text": f"Original for file {position}"}, document.media,
+                {"type": "input_text", "text": f"Original for {label}"}, document.media,
             ))
         unreadable_pages.extend(page_count + page for page in document.unreadable_pages)
         page_count += document.page_count

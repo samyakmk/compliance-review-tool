@@ -6,6 +6,9 @@ import { SeverityBadge, channelNames } from '../ReviewStatus'
 import { useSession } from '../Session'
 import { AssetPreview } from './AssetPreview'
 import { compareCopy, compareFindings } from './compareVersions'
+import { FindingGuidance } from './FindingGuidance'
+import { FindingRequirements } from './ReviewRequirements'
+import { findingSuggestion } from './reviewDetails'
 
 function useComparisonExecution(version: SubmissionDetail, revision: number) {
   const { credential } = useSession()
@@ -186,7 +189,7 @@ function FindingChanges({ before, after }: { before: Execution; after: Execution
       </p>
       <div className="grid items-start gap-3 lg:grid-cols-3">
         <FindingGroup title="Resolved findings">
-          {resolved.map((finding) => <FindingRow key={finding.id} finding={finding} execution={before} />)}
+          {resolved.map((finding) => <FindingRow key={finding.id} finding={finding} execution={before} resolved />)}
         </FindingGroup>
         <FindingGroup title="Persistent findings">
           {persistent.map((match) => <FindingRow key={match.after.id} finding={match.after} execution={after}
@@ -209,8 +212,8 @@ function FindingGroup({ title, children }: { title: string; children: ReactNode[
   )
 }
 
-function FindingRow({ finding, execution, previous, previousExecution }: {
-  finding: Finding; execution: Execution; previous?: Finding; previousExecution?: Execution
+function FindingRow({ finding, execution, previous, previousExecution, resolved }: {
+  finding: Finding; execution: Execution; previous?: Finding; previousExecution?: Execution; resolved?: boolean
 }) {
   const disposition = (run: Execution, findingId: string) =>
     run.overrides.filter((item) => item.finding_id === findingId).at(-1)?.disposition
@@ -220,12 +223,23 @@ function FindingRow({ finding, execution, previous, previousExecution }: {
     <li className="space-y-1.5 rounded bg-white p-2.5">
       <div className="flex flex-wrap items-center gap-2">
         <SeverityBadge severity={finding.severity} />
-        {finding.policy_code && <span className="text-xs font-semibold text-muted">{finding.policy_code}</span>}
         {current === 'dismissed' && <span className="text-xs font-semibold text-muted">Dismissed</span>}
       </div>
       <p className="break-words text-sm font-bold">{finding.title}</p>
       {previous && (previous.title !== finding.title || previous.severity !== finding.severity || prior === 'dismissed') &&
         <p className="break-words text-xs text-muted">Earlier: {previous.title} · {previous.severity}{prior === 'dismissed' ? ' · Dismissed' : ''}</p>}
+      <details className="review-disclosure rounded-md border border-line">
+        <summary>View finding details</summary>
+        <div className="space-y-3 border-t border-line p-3">
+          <FindingGuidance evidence={finding.evidence} {...findingSuggestion(finding, execution)}
+            correctionLabel={resolved ? 'Earlier suggested correction' : undefined} />
+          {finding.reasoning && <div>
+            <h5 className="text-xs font-extrabold">Why it was flagged</h5>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted">{finding.reasoning}</p>
+          </div>}
+          <FindingRequirements finding={finding} execution={execution} />
+        </div>
+      </details>
     </li>
   )
 }

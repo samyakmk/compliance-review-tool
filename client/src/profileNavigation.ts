@@ -1,5 +1,7 @@
-import { BookOpen, ClipboardList, Send } from 'lucide-react'
+import { BookOpen, ClipboardList, FileSearch, Send } from 'lucide-react'
 import type { Role } from './api'
+
+export const reviewWorkspacePath = '/reviews'
 
 export const profileNavigation = {
   submitter: {
@@ -26,9 +28,14 @@ export const profileNavigation = {
 }
 
 export function profileTools(role: Role) {
-  const tools = [profileNavigation[role]]
-  if (role === 'reviewer') tools.push(profileNavigation.policy_admin)
-  return tools
+  if (role === 'reviewer') {
+    return [
+      profileNavigation.reviewer,
+      { path: reviewWorkspacePath, label: 'Review workspace', icon: FileSearch },
+      profileNavigation.policy_admin,
+    ]
+  }
+  return [profileNavigation[role]]
 }
 
 export function profileDestination(role: Role, requested?: unknown) {

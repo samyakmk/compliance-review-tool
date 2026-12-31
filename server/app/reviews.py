@@ -38,6 +38,7 @@ from app.models import (
     SubmissionVersion,
 )
 from app.review_supervision import (
+    MANUAL,
     ApprovalIssue,
     Assessment,
     ReviewItem,
@@ -295,6 +296,8 @@ def record_assessment(
         raise StateConflict("A newer assessment was recorded. Review it before saving.")
     if not reason.strip():
         raise InvalidInput("An assessment requires a rationale.")
+    if target == MANUAL and judgment == ReviewJudgment.CLEARED and not evidence.strip():
+        raise InvalidInput("An overall manual review requires verified evidence or a location.")
     if finding_severity is not None and not target.startswith("finding:"):
         raise InvalidInput("Severity can be revised on a finding.")
     event = AuditEvent(

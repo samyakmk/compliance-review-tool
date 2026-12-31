@@ -40,7 +40,7 @@ async def test_production_app_serves_ui_and_disables_demo(
 
     transport = ASGITransport(app=create_production_app())
     async with AsyncClient(transport=transport, base_url="http://localhost") as client:
-        for path in ("/", "/submit", "/queue", "/reviews/CP-1048", "/policies"):
+        for path in ("/", "/submit", "/queue", "/reviews", "/reviews/CP-1048", "/policies"):
             page = await client.get(path)
             assert page.status_code == 200
             assert page.text == "<html>ClearPath</html>"

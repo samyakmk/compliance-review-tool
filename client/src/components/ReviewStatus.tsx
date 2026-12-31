@@ -19,7 +19,6 @@ export function submissionStatus(submission: Submission) {
     return 'Recheck required'
   }
   if (submission.outcome) return outcomeNames[submission.outcome]
-  if (submission.google_drive_only) return 'Needs manual review'
   switch (submission.run_status) {
     case 'queued': return 'Queued'
     case 'running': return 'Processing'
@@ -31,7 +30,6 @@ export function submissionStatus(submission: Submission) {
 
 export const submissionStatusStyles = {
   'Needs review': 'bg-indigo-50 text-indigo-800',
-  'Needs manual review': 'bg-teal-200 text-teal-950',
   'Needs verification': 'bg-purple-200 text-purple-950',
   'Recheck required': 'bg-orange-200 text-orange-950',
   Escalated: 'bg-fuchsia-200 text-fuchsia-950',

@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from typing import Literal
 
 import pytest
+from review_examples import asset as fixture_asset
 from test_review_engine import MemoryJournal, ScriptedModel, coverage, proposal
 
 from app.engine.pipeline import review_asset
@@ -97,6 +98,58 @@ def test_missing_regulatory_copy_cannot_be_reported_as_clean() -> None:
     assert result.summary["assessment"] == "issues_found"
     assert result.summary["regulatory_blockers"] == [REGULATORY]
     assert result.findings[0].policy_code == REGULATORY
+
+
+@pytest.mark.parametrize("includes_required_copy", [False, True])
+def test_exact_creative_requirement_checks_the_original(
+    includes_required_copy: bool,
+) -> None:
+    copy = f"{HEADLINE}\n{DISCLOSURE}" if includes_required_copy else HEADLINE
+    model = ScriptedModel({
+        "issues": [], "policy_assessments": [], "disclosure_assessments": [],
+    })
+    result = review_asset(
+        asset(copy), catalog(INTERNAL_HEADLINE), EMAIL, model, supporting_material=DISCLOSURE,
+    )
+    assert len(model.requests) == 1
+    if includes_required_copy:
+        assert result.findings == ()
+        assert result.summary["assessment"] == "no_issues_detected"
+        assert result.summary["regulatory_blockers"] == []
+    else:
+        finding, = result.findings
+        assert finding.policy_code == REGULATORY
+        assert finding.evidence == [{"quote": HEADLINE, "locator": "line 1"}]
+        assert result.summary["regulatory_blockers"] == [REGULATORY]
+
+
+@pytest.mark.parametrize("quote_original", [False, True])
+def test_contextual_exact_wording_verification_requires_creative_evidence(
+    quote_original: bool,
+) -> None:
+    model = ScriptedModel({
+        "issues": [],
+        "policy_assessments": [
+            coverage(INTERNAL),
+            coverage(REGULATORY, "satisfied",
+                     block="1-V2" if quote_original else "support-L1", quote=DISCLOSURE),
+        ],
+        "disclosure_assessments": [],
+    }, visual={"pages": [{
+        "page": 1, "has_unreadable_text": False,
+        "blocks": [
+            {"text": HEADLINE, "region": "top"},
+            *([{"text": DISCLOSURE, "region": "bottom"}] if quote_original else []),
+        ],
+    }]})
+    result = review_asset(
+        fixture_asset("noncompliant-card.png"), catalog(INTERNAL_HEADLINE), EMAIL, model,
+        supporting_material=DISCLOSURE,
+    )
+    assert result.summary["regulatory_blockers"] == ([] if quote_original else [REGULATORY])
+    assert result.summary["assessment"] == (
+        "no_issues_detected" if quote_original else "needs_human_review"
+    )
 
 
 @pytest.mark.parametrize("written_exception", [False, True])

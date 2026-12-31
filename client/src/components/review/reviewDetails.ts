@@ -12,8 +12,32 @@ export function prioritizeFindings(findings: Finding[], prioritizedIds: string[]
   )
 }
 
+const verifyCitedRequirements = 'Use the cited requirements to verify'
+
+export function findingSuggestion(finding: Finding, { run, product }: {
+  run: Pick<Execution['run'], 'summary' | 'policies'>
+  product: Pick<ProductSnapshot, 'disclosures'>
+}) {
+  const needsRerun = run.summary?.regulatory_blockers === undefined
+    && Object.values(run.policies).some(({ kind }) => kind === 'regulatory')
+  const correction = needsRerun ? '' : finding.correction
+  const approvedWording = new Set<string>()
+  if (finding.category === 'disclosure') {
+    for (const reference of finding.product_refs) {
+      if (!reference.startsWith('disclosure:')) continue
+      const wording = product.disclosures[reference.slice('disclosure:'.length)]?.text
+      if (wording && !correction.includes(wording)) approvedWording.add(wording)
+    }
+  }
+  return {
+    correction: approvedWording.size > 0 && correction.startsWith(verifyCitedRequirements) ? '' : correction,
+    approvedWording: Array.from(approvedWording),
+    verificationNote: needsRerun ? 'Rerun checks to verify any correction against current regulatory requirements.' : undefined,
+  }
+}
+
 function changeSuggestion(finding: Finding, product: ProductSnapshot) {
-  if (!finding.correction.startsWith('Use the cited requirements to verify')) return finding.correction
+  if (!finding.correction.startsWith(verifyCitedRequirements)) return finding.correction
   const disclosureKey = finding.product_refs.find((ref) => ref.startsWith('disclosure:'))?.split(':')[1]
   const wording = disclosureKey ? product.disclosures[disclosureKey] : undefined
   if (finding.category === 'disclosure' && wording) {

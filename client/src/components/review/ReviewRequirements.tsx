@@ -1,7 +1,7 @@
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight, BookOpen } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import type { Evidence, Execution, PolicySnapshot, ProductSnapshot } from '../../api'
+import type { Evidence, Execution, Finding, PolicySnapshot, ProductSnapshot } from '../../api'
 import { catalogPath, claimStatus, formatTerm } from '../policies/catalog'
 import { PolicySource } from '../policies/PolicySource'
 import { submissionStatusStyles } from '../ReviewStatus'
@@ -80,6 +80,23 @@ export function ReviewRequirements({ execution, onLocate, onInspect }: {
             onInspect={type === 'disclosure' ? () => onInspect(`disclosure:${key}`) : undefined} />)}
         </section>
       ))}
+    </div>
+  )
+}
+
+export function FindingRequirements({ finding, execution, onInspect }: {
+  finding: Finding; execution: Pick<Execution, 'run' | 'product'>; onInspect?: (target: string) => void
+}) {
+  const { policy_code: code, product_refs: refs } = finding
+  if (!code && refs.length === 0) return null
+  return (
+    <div>
+      <h5 className="mb-2 flex items-center gap-1.5 text-xs font-extrabold"><BookOpen size={14} aria-hidden="true" /> Cited requirements</h5>
+      <div className="space-y-2">
+        {code && <PolicyReference code={code} policy={execution.run.policies[code]}
+          onInspect={onInspect ? () => onInspect(`policy:${code}`) : undefined} />}
+        {refs.map((reference) => <ProductReference key={reference} reference={reference} product={execution.product} />)}
+      </div>
     </div>
   )
 }

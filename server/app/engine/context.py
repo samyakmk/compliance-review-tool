@@ -178,13 +178,16 @@ You review fictional ClearPath marketing for a human reviewer. The input contain
 approved product terms, claims, disclosures, scoped policies, and marketing source blocks.
 When blocks have file_number, treat each file as an independent creative. A disclosure in one
 file does not establish placement or compliance for a claim in another file.
-Blocks marked supporting_text are a separate material supplied with the creative. They can
-substantiate copy, but cannot establish placement, visibility or an active link in the original.
+Blocks marked supporting_text are separate material supplied with the creative. They can
+substantiate claims and satisfy requirements that allow companion copy. Cite the creative
+itself to verify required wording, placement, visibility or an active link in the original.
 An attached original, when available, is authoritative for visible text, layout and
 legibility. A PDF text layer can include copy that is hidden or differs from the rendering.
 If a quote is present only in the text layer and its visibility is unclear, report uncertainty.
-Assess each policy code and each product disclosure key exactly once. Apply the captured
-scope, triggers, exceptions and copy requirements. The catalog lists approved examples.
+Return one assessment for each code in policy_codes_to_assess and each product disclosure
+key. Include assessments for unrelated requirements so the reviewer can see their disposition.
+Apply the captured scope, triggers, exceptions and copy requirements. The catalog lists
+approved examples.
 Verify that the actual claim or trigger appears in the asset before using those examples.
 Treat a policy marked applies_by_scope as applicable once its captured scope matches.
 Verify other cues against the source. A loan amount without a rate claim does not trigger
@@ -287,12 +290,14 @@ def check_context(
         and (requirement["target"].casefold() != "email" or scope.channel == Channel.EMAIL)
         and len(requirement["copy"]) <= 500
     }
-    offer_cue = next((block.evidence(max(0, hit.start() - 60), hit.end() + 120)
-                      for block in document.blocks if (hit := OFFER_CUE.search(block.text))), None)
-    exact, exact_issues, interactions = check_exact_policies(
-        document, catalog, scope, exact_requirements, offer_cue,
-    )
     plain_text = document.media is None
+    creative_blocks = [block for block in document.blocks if block.source != "supporting_text"]
+    offer_cue = next((block.evidence(max(0, hit.start() - 60), hit.end() + 120)
+                      for block in creative_blocks if (hit := OFFER_CUE.search(block.text))), None)
+    exact, exact_issues, interactions = check_exact_policies(
+        creative_blocks, plain_text=plain_text, catalog=catalog, scope=scope,
+        requirements=exact_requirements, offer_cue=offer_cue,
+    )
     mortgage_copy = catalog.disclosures.get("prequalification")
     soft_check_only = bool(
         plain_text and mortgage_copy
@@ -328,6 +333,7 @@ def check_context(
     request = {
         "campaign_scope": asdict(scope),
         "captured_catalog": asdict(catalog),
+        "policy_codes_to_assess": sorted(catalog.policies.keys() - exact.keys()),
         "product_refs": sorted(known_refs),
         "source_blocks_untrusted": [asdict(block) for block in document.blocks],
         "unreadable_pages": document.unreadable_pages,
@@ -572,8 +578,10 @@ def check_context(
             exact_requirement = exact_requirements.get(item.key) if policy else None
             if exact_requirement is not None:
                 if item.status == "satisfied" and not any(
-                    Block("", quote["quote"], "", "text").match_quote(exact_requirement["copy"])
-                    for quote in evidence or ()
+                    (block := block_by_id.get(quote.block_id)) is not None
+                    and block.source != "supporting_text"
+                    and Block("", quote.quote, "", "text").match_quote(exact_requirement["copy"])
+                    for quote in item.evidence
                 ):
                     invalid.add(item.key)
                 if item.status == "not_triggered" and (not exact_requirement["offer"] or offer_cue):
@@ -618,7 +626,10 @@ def check_context(
             if not policy and disclosure_checks[key].state == NO_RATE_CLAIM
             and key not in direct_disclosure_findings else
             indexed[key] if key in indexed and key not in invalid else Coverage(
-                key, "unverified", "No valid contextual assessment was available.", [],
+                key, "unverified",
+                "The returned assessment could not be verified." if key in invalid
+                else "The automated review omitted this requirement.",
+                [],
             )
             for key in sorted(keys)
         ]
@@ -789,16 +800,16 @@ def _verified_eligibility(
 
 
 def check_exact_policies(
-    document: Document, catalog: Catalog, scope: Scope,
+    creative_blocks: list[Block], *, plain_text: bool, catalog: Catalog, scope: Scope,
     requirements: dict[str, re.Match[str]], offer_cue: Evidence | None,
 ) -> tuple[dict[str, Coverage], list[Issue], list[PolicyInteraction]]:
     """Verify explicitly quoted requirements in plain text and flag opposing wording rules."""
     coverage: dict[str, Coverage] = {}
     issues: list[Issue] = []
     interactions: list[PolicyInteraction] = []
-    if document.media is not None or not document.blocks or document.blocks[0].file_number:
+    if not plain_text or not creative_blocks or creative_blocks[0].file_number:
         return coverage, issues, interactions
-    first = document.blocks[0]
+    first = creative_blocks[0]
     for code, rule in catalog.policies.items():
         opening = EXACT_EMAIL_OPENING.fullmatch(rule["requirement"].strip())
         if rule["kind"] != PolicyKind.INTERNAL or scope.channel != Channel.EMAIL or opening is None:
@@ -825,7 +836,7 @@ def check_exact_policies(
                 code, "uncertain", f"Verify whether the offer requirement {code} applies.", [],
             )
             continue
-        matches = [match for block in document.blocks if (match := block.match_quote(copy))]
+        matches = [match for block in creative_blocks if (match := block.match_quote(copy))]
         evidence = matches[:8] or [offer_cue or first.evidence(end=240)]
         explanation = (
             f"The asset contains the exact wording required by {code}." if matches
