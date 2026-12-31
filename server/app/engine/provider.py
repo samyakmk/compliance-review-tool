@@ -17,10 +17,12 @@ provided catalog and asset. Never invent evidence. Return only the requested str
 
 class OpenAIReviewModel:
     def __init__(
-        self, settings: Settings | None = None, *, client: OpenAI | None = None
+        self, settings: Settings | None = None, *, client: OpenAI | None = None,
+        input_rules: str = UNTRUSTED_INPUT,
     ) -> None:
         config = settings if settings is not None else load_settings()
         self.name = config.openai_review_model
+        self.input_rules = input_rules
         if client is not None:
             self.client = client
         elif config.openai_api_key:
@@ -45,7 +47,7 @@ class OpenAIReviewModel:
             response = self.client.responses.parse(
                 model=self.name,
                 input=[{"role": "user", "content": content}],
-                instructions=UNTRUSTED_INPUT + "\n" + instructions,
+                instructions=self.input_rules + "\n" + instructions,
                 text_format=schema,
                 max_output_tokens=max_output_tokens,
                 store=False,

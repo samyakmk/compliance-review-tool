@@ -15,13 +15,15 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
+from openai.types.responses import ResponseInputContentParam
+from pydantic import Secret, SecretStr
 from review_examples import asset as review_asset_fixture
-from sqlalchemy import create_engine, delete, func, inspect, select, text, update
-from sqlalchemy.engine import make_url
+from sqlalchemy import delete, func, inspect, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from test_review_engine import ScriptedModel, coverage, proposal
 
+from app import demo_drafts
 from app.auth import (
     AccessDenied,
     MissingRecord,
@@ -41,9 +43,11 @@ from app.data import (
     read_asset,
     revise_submission,
 )
+from app.db import create_database_engine, parse_postgres_url
 from app.demo import seed_demo_submissions
 from app.engine import worker
-from app.engine.types import ENGINE_VERSION, ReviewError
+from app.engine.provider import OpenAIReviewModel
+from app.engine.types import ENGINE_VERSION, ReviewError, StructuredOutput
 from app.engine.worker import (
     execute_review,
     process_next_review,
@@ -106,26 +110,31 @@ EVIDENCE: Evidence = {"quote": "Guaranteed approval.", "locator": "line 1"}
 
 @pytest.fixture
 def postgres(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[sessionmaker[Session], Config]]:
-    configured_url = os.environ.get("CLEARPATH_TEST_DATABASE_URL")
-    if not configured_url:
+    if not os.environ.get("CLEARPATH_TEST_DATABASE_URL"):
         pytest.skip("Set CLEARPATH_TEST_DATABASE_URL to run the PostgreSQL integration tests.")
-    url = make_url(configured_url).set(drivername="postgresql+psycopg")
+    url = Secret(parse_postgres_url(SecretStr(os.environ["CLEARPATH_TEST_DATABASE_URL"])))
     schema = f"clearpath_test_{uuid4().hex}"
-    admin_engine = create_engine(url, hide_parameters=True)
-    scoped_url = url.update_query_dict({"options": f"-csearch_path={schema}"})
-    engine = create_engine(scoped_url, hide_parameters=True)
-    monkeypatch.setenv("DATABASE_URL", scoped_url.render_as_string(hide_password=False))
+    admin_engine = create_database_engine(url.get_secret_value())
+    scoped_url = Secret(
+        url.get_secret_value().update_query_dict({"options": f"-csearch_path={schema}"}),
+    )
+    engine = create_database_engine(scoped_url.get_secret_value())
+    monkeypatch.setenv(
+        "DATABASE_URL", scoped_url.get_secret_value().render_as_string(hide_password=False),
+    )
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     try:
         with admin_engine.begin() as conn:
             conn.execute(text(f"CREATE SCHEMA {schema}"))
-        command.upgrade(config, "0001_baseline")
-        command.upgrade(config, "head")
-        yield sessionmaker(engine, expire_on_commit=False), config
+        try:
+            command.upgrade(config, "0001_baseline")
+            command.upgrade(config, "head")
+            yield sessionmaker(engine, expire_on_commit=False), config
+        finally:
+            engine.dispose()
+            with admin_engine.begin() as conn:
+                conn.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
     finally:
-        engine.dispose()
-        with admin_engine.begin() as conn:
-            conn.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
         admin_engine.dispose()
 
 
@@ -1245,6 +1254,144 @@ async def test_local_demo_profiles_use_seeded_account_permissions(
         assert (await client.get(
             "/api/submissions", headers=_bearer(reviewer_token),
         )).status_code == 200
+
+
+@pytest.mark.anyio
+async def test_demo_drafts_use_openai_and_preserve_manual_writes(
+    postgres: tuple[sessionmaker[Session], Config], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    factory, _ = postgres
+    with factory.begin() as session:
+        seed_reference_data(session)
+        seed_demo_submissions(session)
+        _, token = _login(session, GROWTH)
+    monkeypatch.setenv("CLEARPATH_DEMO_MODE", "1")
+    monkeypatch.setenv("OPENAI_API_KEY", "")
+    submitter = {"X-ClearPath-Demo-Profile": "submitter"}
+    admin = {"X-ClearPath-Demo-Profile": "policy-admin"}
+    reviewer = {"X-ClearPath-Demo-Profile": "reviewer"}
+    prefix = "/api/demo/drafts/"
+    calls: list[tuple[str, str, dict[str, object]]] = []
+
+    def provider[T: StructuredOutput](
+        self: OpenAIReviewModel, schema: type[T], instructions: str,
+        content: list[ResponseInputContentParam], *, max_output_tokens: int,
+    ) -> T:
+        assert "untrusted reference data" in self.input_rules
+        assert max_output_tokens > 0
+        source = content[0]
+        assert source["type"] == "input_text"
+        calls.append((schema.__name__, instructions, json.loads(source["text"])))
+        payloads: dict[str, object] = {
+            "CampaignCopy": {
+                "title": "A synthetic campaign",
+                "audience": "Homeowners budgeting for repairs",
+                "purpose": "Introduce the fictional loan.",
+                "creative": "Plan your home repairs. Explore ClearPath loan options.",
+            },
+            "CreativeRevision": {"creative": "Revised marketing copy from OpenAI."},
+            "ProductContent": {
+                "name": "ClearPath Project Loan",
+                "terms": [{"key": "principal_max", "value": 25_000, "unit": "USD"}],
+                "claims": [{
+                    "key": "up-to", "text": "Borrow up to $25,000.",
+                    "condition": "Include eligibility.", "status": "approved",
+                }],
+                "disclosures": [{
+                    "key": "eligibility", "text": "Subject to eligibility and credit approval.",
+                    "condition": "Place with the advertised amount.",
+                }],
+            },
+            "PolicyContent": {
+                "title": "Mobile loan qualification",
+                "requirement": "Show the loan eligibility disclosure beside the amount.",
+                "category": "personal_loan",
+                "channel": "email",
+                "organization_kind": None,
+            },
+            "ImplementationNote": {"note": "Check the final layout at its intended display size."},
+        }
+        if schema is demo_drafts.CreativeRevision:
+            assert content[1]["type"] == "input_image"
+        return schema.model_validate_json(json.dumps(payloads[schema.__name__]))
+
+    transport = ASGITransport(app=create_app())
+    async with AsyncClient(transport=transport, base_url="http://localhost") as client:
+        assert (await client.post(
+            prefix + "campaign", headers=submitter, json={},
+        )).status_code == 503
+        monkeypatch.setenv("OPENAI_API_KEY", "fake-draft-key")
+        monkeypatch.setattr(OpenAIReviewModel, "parse", provider)
+        assert (await client.post(
+            prefix + "campaign", headers=reviewer, json={},
+        )).status_code == 403
+        assert (await client.post(
+            prefix + "campaign", headers=_bearer(token), json={},
+        )).status_code == 403
+        assert (await client.post(
+            prefix + "products", headers=submitter, json={},
+        )).status_code == 403
+        assert (await client.post(
+            prefix + "policies", headers=reviewer, json={},
+        )).status_code == 403
+        assert calls == []
+
+        products = (await client.get("/api/products", headers=submitter)).json()
+        loan = next(item for item in products if item["code"] == PRODUCTS[0].code)
+        campaign = await client.post(prefix + "campaign", headers=submitter, json={
+            "product_id": loan["id"], "scenario": "omission",
+        })
+        assert campaign.status_code == 200
+        assert campaign.headers["cache-control"] == "private, no-store"
+        assert campaign.json()["product_id"] == loan["id"]
+        assert campaign.json()["creative"].startswith("Plan your home repairs.")
+        assert "omit that one disclosure" in calls[-1][1]
+        assert calls[-1][2]["product"] == {
+            "name": PRODUCTS[0].name, "category": str(PRODUCTS[0].category),
+            "terms": PRODUCTS[0].terms, "claims": PRODUCTS[0].claims,
+            "disclosures": PRODUCTS[0].disclosures,
+        }
+
+        queue = (await client.get("/api/submissions", headers=reviewer)).json()
+        own = next(item for item in queue if item["title"] == "Make room for what's next")
+        affiliate = next(item for item in queue if item["organization_kind"] == "affiliate")
+
+        def revision_url(item: dict[str, str]) -> str:
+            return prefix + f"revisions/{item['id']}/{item['version_id']}"
+
+        assert (await client.post(revision_url(affiliate), headers=submitter)).status_code == 404
+        generated = await client.post(revision_url(own), headers=submitter)
+        assert generated.json() == {"creative": "Revised marketing copy from OpenAI."}
+
+        catalog = (await client.get("/api/policy-library", headers=admin)).json()
+        policy = catalog["policies"][0]
+        product = catalog["products"][0]
+        first = await client.post(prefix + "products", headers=admin, json={})
+        assert first.status_code == 200 and first.json()["expected_revision"] == 0
+        revised = await client.post(prefix + "products", headers=admin, json={
+            "revision_id": product["id"],
+        })
+        assert revised.status_code == 200
+        assert revised.json()["code"] == product["code"]
+        assert revised.json()["terms"] == product["terms"]
+        assert revised.json()["disclosures"] != product["disclosures"]
+
+        first = await client.post(prefix + "policies", headers=admin, json={})
+        assert first.status_code == 200 and first.json()["kind"] == "internal"
+        revised = await client.post(prefix + "policies", headers=admin, json={
+            "revision_id": policy["id"],
+        })
+        assert revised.status_code == 200
+        assert revised.json()["code"] == policy["code"]
+        assert revised.json()["requirement"].startswith(policy["requirement"])
+
+        assert (await client.get("/api/submissions", headers=reviewer)).json() == queue
+        assert (await client.get("/api/policy-library", headers=admin)).json() == catalog
+
+        monkeypatch.setenv("CLEARPATH_DEMO_MODE", "0")
+        assert (await client.post(
+            prefix + "campaign", headers=submitter, json={},
+        )).status_code == 401
 
 
 @pytest.mark.anyio

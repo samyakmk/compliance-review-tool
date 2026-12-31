@@ -2,6 +2,8 @@ import { Plus, Trash2 } from 'lucide-react'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { api, ApiError, type ApprovedTerm, type CatalogPolicy, type CatalogProduct, type CatalogRevision, type Credential } from '../../api'
+import { DemoDraftButton } from '../../demo/DemoDraftButton'
+import { useDemoDraft, type PolicyDraft, type ProductDraft } from '../../demo/demoDrafts'
 import { RequestError } from '../RequestError'
 import { channelNames } from '../ReviewStatus'
 import { catalogEndpoint, type CatalogKind, organizationLabels, policyKinds, productCategories } from './catalog'
@@ -51,7 +53,7 @@ function parseTerm(type: string, value: string, key: string): ApprovedTerm['valu
   throw new ApiError(422, `Enter a valid ${termTypes[type as TermType].toLowerCase()} value for ${key}.`)
 }
 
-function initialRows(product?: CatalogProduct): Record<ProductGroup, ProductRow[]> {
+function initialRows(product?: Pick<CatalogProduct, ProductGroup>): Record<ProductGroup, ProductRow[]> {
   return {
     terms: Object.entries(product?.terms ?? {}).map(([key, term]) => ({ id: key, key, term })),
     claims: Object.entries(product?.claims ?? {}).map(([key, copy]) => ({ id: key, key, ...copy })),
@@ -88,11 +90,21 @@ type EditorProps = {
 
 export function ProductEditor({ record, ...props }: EditorProps & { record?: CatalogProduct }) {
   const [rows, setRows] = useState(() => initialRows(record))
+  const generation = useDemoDraft(props.credential)
+  const [draft, setDraft] = useState<{ values: ProductDraft; generation: number }>()
+  const values = draft?.values ?? record
+  function generate() {
+    void generation.generate<ProductDraft>('products', { revision_id: record?.id ?? null }, (values) => {
+      setRows(initialRows(values))
+      setDraft((prior) => ({ values, generation: (prior?.generation ?? 0) + 1 }))
+    })
+  }
   function changeRows(group: ProductGroup, update: (items: ProductRow[]) => ProductRow[]) {
     setRows((current) => ({ ...current, [group]: update(current[group]) }))
   }
   return (
-    <PublishForm {...props} kind="products" title={record ? 'Update product' : 'New product'} payload={(form) => ({
+    <PublishForm {...props} kind="products" title={record ? 'Update product' : 'New product'}
+      generate={generate} generationBusy={generation.busy} generationError={generation.error} draftKey={draft?.generation} payload={(form) => ({
       expected_revision: record?.revision ?? 0,
       code: valueOf(form, 'code'),
       category: record?.category ?? valueOf(form, 'category'),
@@ -103,11 +115,11 @@ export function ProductEditor({ record, ...props }: EditorProps & { record?: Cat
     })}>
       <div className="grid gap-4 md:grid-cols-3">
         <label className="field-label">Product name
-          <input className="field" name="name" defaultValue={record?.name ?? ''} maxLength={160} required />
+          <input className="field" name="name" defaultValue={values?.name ?? ''} maxLength={160} required />
         </label>
-        <CodeField name="Product code" code={record?.code} />
+        <CodeField name="Product code" code={values?.code} readOnly={!!record} />
         <SelectField label="Product category" name="category" choices={productCategories}
-          value={record?.category} disabled={!!record} />
+          value={values?.category} disabled={!!record} />
       </div>
       {(Object.keys(productGroups) as ProductGroup[]).map((group) => {
         const { title, item } = productGroups[group]
@@ -191,8 +203,17 @@ function CopyFields({ name, row, group }: { name: string; row: ProductRow; group
 }
 
 export function PolicyEditor({ record, ...props }: EditorProps & { record?: CatalogPolicy }) {
+  const generation = useDemoDraft(props.credential)
+  const [draft, setDraft] = useState<{ values: PolicyDraft; generation: number }>()
+  const values = draft?.values ?? record
+  function generate() {
+    void generation.generate<PolicyDraft>('policies', { revision_id: record?.id ?? null }, (values) => {
+      setDraft((prior) => ({ values, generation: (prior?.generation ?? 0) + 1 }))
+    })
+  }
   return (
-    <PublishForm {...props} kind="policies" title={record ? 'New policy revision' : 'New policy'} payload={(form) => ({
+    <PublishForm {...props} kind="policies" title={record ? 'New policy revision' : 'New policy'}
+      generate={generate} generationBusy={generation.busy} generationError={generation.error} draftKey={draft?.generation} payload={(form) => ({
       expected_revision: record?.revision ?? 0,
       code: valueOf(form, 'code'),
       title: valueOf(form, 'title'),
@@ -205,35 +226,35 @@ export function PolicyEditor({ record, ...props }: EditorProps & { record?: Cata
     })}>
       <div className="grid gap-4 md:grid-cols-3">
         <label className="field-label">Policy title
-          <input className="field" name="title" defaultValue={record?.title ?? ''} required maxLength={160} />
+          <input className="field" name="title" defaultValue={values?.title ?? ''} required maxLength={160} />
         </label>
-        <CodeField name="Policy code" code={record?.code} />
-        <SelectField label="Policy type" name="kind" choices={policyKinds} value={record?.kind} />
+        <CodeField name="Policy code" code={values?.code} readOnly={!!record} />
+        <SelectField label="Policy type" name="kind" choices={policyKinds} value={values?.kind} />
       </div>
       <label className="field-label">Requirement
-        <textarea className="field" name="requirement" defaultValue={record?.requirement ?? ''} required rows={5} maxLength={4000} />
+        <textarea className="field" name="requirement" defaultValue={values?.requirement ?? ''} required rows={5} maxLength={4000} />
       </label>
       <label className="field-label">Source
-        <input className="field" name="source" defaultValue={record?.source ?? ''} required maxLength={255} />
+        <input className="field" name="source" defaultValue={values?.source ?? ''} required maxLength={255} />
       </label>
       <section aria-labelledby="policy-scope">
         <h3 id="policy-scope" className="mb-3 text-base font-extrabold">Applies to</h3>
         <div className="grid gap-4 md:grid-cols-3">
           <SelectField label="Product category" name="category" choices={productCategories}
-            value={record?.category ?? ''} all="All products" />
-          <SelectField label="Channel" name="channel" choices={channelNames} value={record?.channel ?? ''} all="All channels" />
+            value={values?.category ?? ''} all="All products" />
+          <SelectField label="Channel" name="channel" choices={channelNames} value={values?.channel ?? ''} all="All channels" />
           <SelectField label="Organization" name="organization_kind" choices={organizationLabels}
-            value={record?.organization_kind ?? ''} all="All organizations" />
+            value={values?.organization_kind ?? ''} all="All organizations" />
         </div>
       </section>
     </PublishForm>
   )
 }
 
-function CodeField({ name, code }: { name: string; code?: string }) {
+function CodeField({ name, code, readOnly }: { name: string; code?: string; readOnly: boolean }) {
   return (
     <label className="field-label">{name}
-      <input className="field read-only:bg-canvas" name="code" readOnly={!!code} defaultValue={code ?? ''}
+      <input className="field read-only:bg-canvas" name="code" readOnly={readOnly} defaultValue={code ?? ''}
         maxLength={80} required pattern={codePattern} title="Use letters, digits, hyphens, or underscores." />
     </label>
   )
@@ -252,15 +273,16 @@ function SelectField({ label, name, choices, value, all, disabled }: {
   )
 }
 
-function PublishForm({ kind, title, credential, onPublished, cancelPath, payload, children }: EditorProps & {
+function PublishForm({ kind, title, credential, onPublished, cancelPath, payload, children, generate, draftKey, generationBusy, generationError }: EditorProps & {
   kind: CatalogKind; title: string; payload: (form: FormData) => object; children: ReactNode
+  generate: () => void; draftKey?: number; generationBusy: boolean; generationError: unknown
 }) {
   const [error, setError] = useState<unknown>()
   const [saving, setSaving] = useState(false)
   const inFlight = useRef(false)
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (inFlight.current) return
+    if (inFlight.current || generationBusy) return
     inFlight.current = true
     setSaving(true)
     setError(undefined)
@@ -279,10 +301,16 @@ function PublishForm({ kind, title, credential, onPublished, cancelPath, payload
   }
   return (
     <form className="panel p-4 sm:p-6" onSubmit={(event) => void publish(event)}>
-      <h2 className="text-xl font-extrabold tracking-tight">{title}</h2>
-      <p className="mt-1 text-sm text-muted">Publishing takes effect for reviews queued after publication.</p>
-      <fieldset disabled={saving} className="mt-5 space-y-5">
-        {children}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-extrabold tracking-tight">{title}</h2>
+          <p className="mt-1 text-sm text-muted">Publishing takes effect for reviews queued after publication.</p>
+        </div>
+        <DemoDraftButton disabled={saving} busy={generationBusy} onClick={() => { generate(); setError(undefined) }}>Generate catalog draft</DemoDraftButton>
+      </div>
+      {generationError !== undefined && <div className="mt-5"><RequestError error={generationError} /></div>}
+      <fieldset disabled={saving || generationBusy} className="mt-5 space-y-5">
+        <div key={draftKey} className="space-y-5">{children}</div>
         {error !== undefined && <RequestError error={error} />}
         <div className="flex flex-wrap gap-2 border-t border-line pt-4">
           <button className="button button-primary" type="submit">{saving ? 'Publishing…' : 'Publish revision'}</button>

@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "disable_existing_loggers": true,
+  "formatters": {
+    "events": { "format": "%(asctime)s %(levelname)s %(name)s %(message)s" }
+  },
+  "filters": {
+    "safe_application_events": { "()": "app.http_safety.SafeApplicationEvents" },
+    "safe_server_events": { "()": "app.http_safety.SafeServerEvents" }
+  },
+  "handlers": {
+    "discard": { "class": "logging.NullHandler" },
+    "application": {
+      "class": "logging.StreamHandler",
+      "formatter": "events",
+      "filters": ["safe_application_events"],
+      "stream": "ext://sys.stderr"
+    },
+    "server": {
+      "class": "logging.StreamHandler",
+      "formatter": "events",
+      "filters": ["safe_server_events"],
+      "stream": "ext://sys.stderr"
+    }
+  },
+  "loggers": {
+    "app.http": { "handlers": ["application"], "level": "INFO", "propagate": false },
+    "app.engine.worker": { "handlers": ["application"], "level": "INFO", "propagate": false },
+    "uvicorn.error": { "handlers": ["server"], "level": "INFO", "propagate": false }
+  },
+  "root": { "handlers": ["discard"], "level": "INFO" }
+}

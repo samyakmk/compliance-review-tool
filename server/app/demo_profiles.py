@@ -29,7 +29,8 @@ DEMO_PROFILES = {
 def demo_access_enabled(request: Request) -> bool:
     # Require a local destination as well as a local peer to reject DNS rebinding.
     return (
-        request.url.hostname in LOOPBACK_HOSTS
+        getattr(request.app.state, "allow_demo", False) is True
+        and request.url.hostname in LOOPBACK_HOSTS
         and request.client is not None
         and request.client.host in LOOPBACK_HOSTS
         and load_settings().demo_mode

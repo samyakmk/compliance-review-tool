@@ -34,6 +34,10 @@ from app.models import (
 )
 
 
+class InvalidInput(ValueError):
+    """An invalid submission or reviewer input with a user-facing message."""
+
+
 @dataclass(frozen=True)
 class Upload:
     filename: str
@@ -270,20 +274,20 @@ def read_asset(session: Session, actor: Principal, version_id: UUID) -> Asset:
 
 def _validate_upload(campaign: Campaign, upload: Upload) -> None:
     if not 0 < len(upload.content) <= MAX_ASSET_BYTES:
-        raise ValueError(f"An asset must contain 1 to {MAX_ASSET_BYTES} bytes.")
+        raise InvalidInput(f"An asset must contain 1 to {MAX_ASSET_BYTES} bytes.")
     if (
         not 0 < len(upload.filename) <= 255
         or upload.filename in {".", ".."}
         or re.search(r"[/\\\x00-\x1f\x7f]", upload.filename)
     ):
-        raise ValueError("Provide a valid filename without path separators.")
+        raise InvalidInput("Provide a valid filename without path separators.")
     if len(upload.media_type) > 127 or not re.fullmatch(
         r"[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+",
         upload.media_type,
     ):
-        raise ValueError("Provide an asset media type without parameters.")
+        raise InvalidInput("Provide an asset media type without parameters.")
     if not campaign.title.strip() or len(campaign.title) > 200 or len(campaign.audience) > 200:
-        raise ValueError(
+        raise InvalidInput(
             "Provide a campaign title and limit the title and audience to 200 characters."
         )
 

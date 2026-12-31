@@ -52,7 +52,15 @@ from app.auth import (
     require_role,
 )
 from app.catalog import current_products
-from app.data import Campaign, Upload, assign_reviewer, get_version, read_asset, submission_overview
+from app.data import (
+    Campaign,
+    InvalidInput,
+    Upload,
+    assign_reviewer,
+    get_version,
+    read_asset,
+    submission_overview,
+)
 from app.db import get_session
 from app.demo_profiles import (
     DEMO_PROFILES,
@@ -178,8 +186,8 @@ def review_errors() -> Iterator[None]:
         raise HTTPException(404, str(error)) from error
     except StateConflict as error:
         raise HTTPException(409, str(error)) from error
-    except ValueError as error:
-        raise HTTPException(422, str(error)) from error
+    except InvalidInput as error:
+        raise HTTPException(422, str(error)) from None
 
 
 def campaign_form(

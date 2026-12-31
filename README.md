@@ -94,7 +94,9 @@ npm run build
 
 After `npm run build` writes the client to `client/dist`, stop the development server to free port 8000 and run `npm start`. Open the [built app](http://127.0.0.1:8000/) to use the client, API, and background worker from the same server.
 
-For deployment, set `CLEARPATH_DEMO_MODE=0`, configure persistent PostgreSQL and an OpenAI key, run the migrations, and use HTTPS for browser and API access. Issue an active account's token with `npm run db:token -- <email>`. The browser keeps the token in memory for the current page session.
+For deployment, inject the PostgreSQL URL and OpenAI key through the host's secret configuration, run the migrations, and serve the loopback app through an HTTPS reverse proxy. `npm start` uses bearer authentication even if `CLEARPATH_DEMO_MODE` is set. Use `npm run dev` for the local demo profiles. Issue an active account's token with `npm run db:token -- <email>` in a private operator session because the command prints the new credential. The browser keeps it in memory for the current page session.
+
+The production command logs declared endpoint names, status codes, and incident IDs for unexpected request failures. API validation responses omit submitted values. Configure the hosting proxy and any telemetry collectors to omit raw URLs and query strings, credentials, request or response bodies, and exception locals. Keep SQL parameters and sensitive error details out of PostgreSQL logs. Verify these settings in the hosting environment before using sensitive data.
 
 ## Manual testing checklist
 

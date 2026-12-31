@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, defer
 
 from app.auth import MissingRecord, Principal, StateConflict, require_role
 from app.catalog import review_catalog
-from app.data import audit, get_version, lock_current_version
+from app.data import InvalidInput, audit, get_version, lock_current_version
 from app.models import (
     Account,
     AuditAction,
@@ -294,7 +294,7 @@ def record_decision(
     require_role(actor, Role.REVIEWER)
     lock_current_version(session, actor, version_id)
     if not reason.strip():
-        raise ValueError("A decision requires a reason.")
+        raise InvalidInput("A decision requires a reason.")
     if run_id is not None:
         _review_for_version(session, version_id, run_id)
     if expected_decision_id is not False:
@@ -340,7 +340,7 @@ def override_finding(
 ) -> FindingOverride:
     require_role(actor, Role.REVIEWER)
     if not reason.strip():
-        raise ValueError("An override requires a reason.")
+        raise InvalidInput("An override requires a reason.")
     finding = session.scalar(
         select(Finding)
         .join(ReviewRun, ReviewRun.id == Finding.run_id)

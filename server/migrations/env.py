@@ -1,14 +1,13 @@
 from alembic import context
-from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
 
-from app.db import database_url
+from app.db import create_database_engine, database_url
 from app.models import Base
 
 
 def run_migrations() -> None:
-    url = database_url()
     if context.is_offline_mode():
+        database_url()
         context.configure(
             dialect_name="postgresql",
             target_metadata=Base.metadata,
@@ -18,7 +17,7 @@ def run_migrations() -> None:
             context.run_migrations()
         return
 
-    engine = create_engine(url, poolclass=NullPool, hide_parameters=True)
+    engine = create_database_engine(database_url(), poolclass=NullPool)
     try:
         with engine.connect() as connection:
             context.configure(connection=connection, target_metadata=Base.metadata)

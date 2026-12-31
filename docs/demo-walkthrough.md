@@ -13,6 +13,13 @@ Use the three preset profiles on the local fictional database. Run `npm run db -
 
 Use **Log out** in the sidebar to switch profiles. For an offline presentation, start with the seeded **Make room for what's next**. Its original already has a change request and its clean revision awaits approval. Use **Daily essentials** to show a completed revision and approval history.
 
+## Generate drafts in the demo
+
+- **Submitter.** Choose a product and a **Demo scenario**, then select **Generate campaign**. Leave the product blank to draw from the current catalog. Choose **Vary the scenario** for a mix of qualified offers, conflicting claims, missing disclosures, and claims that need judgment. Edit the copy and choose plain text or PNG before submitting. On a submitted campaign, **Generate revised asset** uses the current product and available reviewer feedback to draft replacement copy.
+- **Policy Administrator.** Use **Generate catalog draft** in a new product or policy form, or while editing a current revision. New drafts use fictional terms and sources. Revision drafts add guidance to the existing record.
+
+In the local demo, these buttons call OpenAI using the server's configured `OPENAI_API_KEY`. Campaign drafting sends the relevant fictional catalog terms and requirements. Revision drafting also sends the original creative and reviewer feedback. The response fills an editable form. Submit or publish it when ready. Reviewers enter decisions, override rationales, and assignments themselves.
+
 ## Seeded campaigns
 
 | Campaign | Source | What to show |

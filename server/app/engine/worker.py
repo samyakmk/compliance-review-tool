@@ -214,9 +214,9 @@ def run_worker(factory: sessionmaker[Session], stop: Event) -> None:
         try:
             if process_next_review(factory):
                 continue
-        except Exception as error:
+        except Exception:
             # Driver and provider exceptions may include request details.
-            LOGGER.error("Review worker iteration failed (%s).", type(error).__name__)
+            LOGGER.error("Review worker iteration failed.")
         stop.wait(POLL_SECONDS)
 
 

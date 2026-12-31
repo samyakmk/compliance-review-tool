@@ -10,9 +10,9 @@
   "scripts": {
     "setup": "node scripts/python.mjs setup",
     "dev": "concurrently --kill-others --names server,client \"npm run dev:api\" \"npm run dev --workspace client\"",
-    "dev:api": "node scripts/python.mjs -m uvicorn app.main:create_app --factory --reload --reload-dir app --host 127.0.0.1 --port 8000",
+    "dev:api": "node scripts/python.mjs -m uvicorn app.main:create_app --factory --reload --reload-dir app --host 127.0.0.1 --port 8000 --no-access-log",
     "build": "npm run build --workspace client",
-    "start": "node scripts/python.mjs -m uvicorn app.main:create_production_app --factory --host 127.0.0.1 --port 8000",
+    "start": "node scripts/python.mjs -m uvicorn app.main:create_production_app --factory --host 127.0.0.1 --port 8000 --no-access-log --log-config production-logging.json",
     "test": "npm run test --workspace client && node scripts/python.mjs -m pytest",
     "lint": "npm run lint --workspace client && node scripts/python.mjs -m ruff check .",
     "typecheck": "npm run typecheck --workspace client && node scripts/python.mjs -m mypy",

@@ -8,6 +8,10 @@ import { RequestError } from '../components/RequestError'
 import { SubmissionProgress } from '../components/ReviewProgress'
 import { channelNames, formatDate, ReviewStatus } from '../components/ReviewStatus'
 import { useSession } from '../components/Session'
+import { DemoAssetFields } from '../demo/DemoAssetFields'
+import { attachDemoAsset } from '../demo/demoAssetFile'
+import { DemoDraftButton } from '../demo/DemoDraftButton'
+import { scenarios, useDemoDraft, type CampaignDraft, type Scenario } from '../demo/demoDrafts'
 import { useResource } from '../useResource'
 
 export function SubmissionPortal() {
@@ -59,15 +63,42 @@ function MySubmissions() {
 function SubmissionForm() {
   const { credential, account } = useSession()
   const products = useResource<Product[]>(credential, '/api/products')
+  const demo = credential && 'demoProfile' in credential
+  const generation = useDemoDraft(credential)
+  const [scenario, setScenario] = useState<Scenario | ''>('')
+  const [generated, setGenerated] = useState<{ copy: string; scenario: Scenario }>()
   const [uploadError, setUploadError] = useState<unknown>()
   const [uploading, setUploading] = useState(false)
   const [receipt, setReceipt] = useState<{ accepted: ReviewAccepted; title: string }>()
   const pendingKey = useRef<string | undefined>(undefined)
   const inFlight = useRef(false)
 
+  const formRef = useRef<HTMLFormElement>(null)
+
+  function generate() {
+    const form = formRef.current
+    if (!form || inFlight.current) return
+    const data = new FormData(form)
+    void generation.generate<CampaignDraft>('campaign', {
+      product_id: data.get('product_id') || null,
+      scenario: scenario || null,
+    }, (draft) => {
+      const fields = { title: draft.title, product_id: draft.product_id, channel: draft.channel, audience: draft.audience,
+        due_on: draft.due_on, purpose: draft.purpose }
+      for (const [name, value] of Object.entries(fields)) {
+        const field = form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+        field.value = value
+        field.setCustomValidity('')
+      }
+      setGenerated({ copy: draft.creative, scenario: draft.scenario })
+      pendingKey.current = undefined
+      setUploadError(undefined)
+    })
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!credential || inFlight.current) return
+    if (!credential || inFlight.current || generation.busy) return
     const form = new FormData(event.currentTarget)
     const title = String(form.get('title') ?? '').trim()
     const purpose = String(form.get('purpose') ?? '').trim()
@@ -84,6 +115,7 @@ function SubmissionForm() {
     setUploading(true)
     setUploadError(undefined)
     try {
+      await attachDemoAsset(form, 'demo-campaign')
       prepareAsset(form)
       const accepted = await api<ReviewAccepted>(credential, '/api/submissions', {
         method: 'POST',
@@ -101,20 +133,36 @@ function SubmissionForm() {
   }
 
   if (receipt) {
-    return <SubmissionReceipt accepted={receipt.accepted} title={receipt.title} reset={() => setReceipt(undefined)} />
+    return <SubmissionReceipt accepted={receipt.accepted} title={receipt.title} reset={() => { setGenerated(undefined); setReceipt(undefined) }} />
   }
 
   return (
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_280px]">
-      <form className="panel" onSubmit={(event) => void submit(event)} onChange={() => { pendingKey.current = undefined }}>
-        <header className="panel-header border-b border-line">
+      <form ref={formRef} className="panel" onSubmit={(event) => void submit(event)} onChange={() => { pendingKey.current = undefined }}>
+        <header className="panel-header flex-wrap border-b border-line">
           <span className="panel-icon"><UploadCloud size={19} aria-hidden="true" /></span>
-          <div>
+          <div className="flex-1">
             <h2 className="panel-title">New submission</h2>
             <p className="mt-0.5 text-xs text-muted">Submitting for {account?.organization_name}</p>
           </div>
+          <DemoDraftButton onClick={generate} busy={generation.busy} disabled={uploading || !products.data?.length}>
+            Generate campaign
+          </DemoDraftButton>
         </header>
-        <fieldset disabled={uploading} className="grid min-w-0 gap-5 p-4 sm:grid-cols-2 sm:p-6">
+        {demo && (
+          <div className="flex flex-wrap items-end gap-x-4 gap-y-2 border-b border-line bg-canvas px-4 py-3 sm:px-6">
+            <label className="field-label">Demo scenario
+              <select className="field" value={scenario} disabled={uploading || generation.busy}
+                onChange={(event) => setScenario(event.target.value as Scenario | '')}>
+                <option value="">Vary the scenario</option>
+                {Object.entries(scenarios).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
+            {generated && <p className="pb-2 text-sm text-muted" role="status">Draft generated · {scenarios[generated.scenario]}</p>}
+            {generation.error !== undefined && <RequestError error={generation.error} />}
+          </div>
+        )}
+        <fieldset disabled={uploading || generation.busy} className="grid min-w-0 gap-5 p-4 sm:grid-cols-2 sm:p-6">
           <label className="field-label sm:col-span-2">
             Campaign name
             <input name="title" className="field" placeholder="Spring personal loan campaign" maxLength={200} required pattern=".*\S.*" />
@@ -123,7 +171,7 @@ function SubmissionForm() {
             <label className="field-label">
               Product
               <select name="product_id" className="field" defaultValue="" required disabled={!products.data?.length}>
-                <option value="" disabled>{products.data ? 'Select a product' : 'Loading products…'}</option>
+                <option value="" disabled={!demo}>{products.data ? 'Select a product' : 'Loading products…'}</option>
                 {products.data?.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
               </select>
             </label>
@@ -150,12 +198,15 @@ function SubmissionForm() {
             <textarea name="purpose" className="field min-h-[90px] resize-y" placeholder="Where will the asset appear, and what action should customers take?" required maxLength={2000}
               onChange={(event) => event.target.setCustomValidity(event.target.value.trim() ? '' : 'Enter the campaign purpose.')} />
           </label>
-          <div className="sm:col-span-2"><AssetUploadField /></div>
+          <div className="sm:col-span-2">
+            {generated ? <DemoAssetFields copy={generated.copy} onChange={(copy) => setGenerated({ ...generated, copy })}
+              onUseFile={() => { pendingKey.current = undefined; setGenerated(undefined) }} /> : <AssetUploadField />}
+          </div>
         </fieldset>
         <footer className="space-y-3 border-t border-line px-4 py-4 sm:px-6">
           {uploadError !== undefined && <RequestError error={uploadError} />}
           <div className="flex flex-wrap items-center gap-3">
-            <button type="submit" className="button button-primary" disabled={uploading || !products.data?.length}>
+            <button type="submit" className="button button-primary" disabled={uploading || generation.busy || !products.data?.length}>
               <Send size={16} aria-hidden="true" /> {uploading ? 'Uploading…' : 'Submit for review'}
             </button>
             {uploading && <p className="text-sm text-muted" role="status">Saving the asset and starting automated checks.</p>}
