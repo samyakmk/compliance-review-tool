@@ -1,35 +1,44 @@
 # ClearPath
 
-ClearPath helps financial marketing and compliance teams review marketing assets against approved claims, disclosures, and policy requirements. FastAPI accepts assets and runs seven evidence-backed checks in the background, with execution history stored in PostgreSQL. The submission portal, queue, review workspace, and policy library use persisted application data.
+ClearPath is a compliance review workspace for financial marketing. Marketing teams submit creative and track revisions. Compliance reviewers inspect automated findings against the original asset, then approve, request changes, or escalate. Policy administrators maintain the approved product terms, disclosures, and rules used in future reviews. The local demo uses fictional loans, credit cards, and mortgage prequalification offers.
 
-## Local development
+## Architecture
 
-Use Node.js 20.19+, 22.13+, or 24+ and Python 3.12+. Run these commands from the repository root.
+The **React and TypeScript** client uses Vite and Tailwind CSS for the submission portal, review queue, review workspace, and policy library. In development, Vite proxies same-origin `/api` requests to **FastAPI**. After a build, FastAPI serves the client and API together.
+
+FastAPI resolves the account, enforces role and organization access, and queues reviews for a background worker in the same process. **PostgreSQL** stores original asset bytes, immutable versions, captured catalog revisions, run history, and human decisions. SQLAlchemy handles persistence and Alembic manages migrations. The worker combines rule-based checks with structured **OpenAI** assessments. [Architecture](docs/architecture.md) · [API contracts](docs/review-api.md)
+
+### Seven-step review pipeline
+
+Each attempt captures the product and applicable policy revisions at queue time. The worker records each stage's inputs, results, status, and evidence in the run history.
+
+| Step | What it does |
+| --- | --- |
+| 1. Extract content | Read text and transcribe visual assets, preserving source locations. |
+| 2. Identify applicable requirements | Select policies and disclosures for the product, channel, and organization. |
+| 3. Verify claims and product terms | Compare values such as amounts, APRs, fees, and rewards with approved terms. |
+| 4. Check disclosures | Identify claims that trigger disclosures and check for qualifying language. |
+| 5. Assess potentially misleading content | Review ambiguous claims, prominence, placement, and legibility in context. |
+| 6. Generate findings | Combine and deduplicate findings with source quotes, requirement references, and suggested corrections. |
+| 7. Prioritize and summarize | Order findings by severity and highlight unresolved items for the reviewer. |
+
+The reviewer records a decision for the latest asset version after inspecting the evidence. [Review engine](docs/review-engine.md) · [Fictional compliance assumptions](docs/fictional-compliance.md)
+
+## Local setup
+
+Use Node.js 20.19+, 22.13+, or 24+ in a supported release line, Python 3.12+, and a running PostgreSQL server. Run the commands from the repository root. Set `PYTHON_BIN` before setup if you need a specific interpreter.
 
 ```sh
 npm run setup
 ```
 
-Open [ClearPath](http://127.0.0.1:5173) after configuring and seeding PostgreSQL below. The [FastAPI documentation](http://127.0.0.1:8000/api/docs) is available while the server is running. For a specific Python interpreter, set `PYTHON_BIN` before the first setup. Setup installs the locked npm workspace and creates a Python virtual environment at `server/.venv`.
+Create a local database owned by your migration role. For example, with a suitable PostgreSQL role and server on loopback, run `createdb -h 127.0.0.1 clearpath`. On a fresh checkout, copy the example configuration. If you already have a root `.env`, edit that file directly.
 
-| Command | Purpose |
-| --- | --- |
-| `npm run setup` | Install client and server dependencies |
-| `npm run dev` | Run Vite with hot reload and FastAPI with its review worker on port 8000 |
-| `npm run build` | Type-check and build the client into `client/dist` |
-| `npm start` | Serve the built client and FastAPI with its review worker on port 8000 |
-| `npm test` | Run Vitest and pytest |
-| `npm run lint` | Run ESLint and Ruff |
-| `npm run typecheck` | Run TypeScript and mypy |
-| `npm run check` | Run lint, type checks, and tests |
-| `npm run db -- upgrade head` | Apply Alembic migrations |
-| `npm run db:seed -- --demo` | Load the fictional catalog, accounts, and example reviews |
-| `npm run db:token -- <email>` | Rotate an active account's bearer token |
-| `npm run db:test` | Run PostgreSQL integration tests |
+```sh
+cp .env.example .env
+```
 
-## Server configuration
-
-The server reads the ignored repository root `.env`, with process variables taking precedence. Copy `.env.example` to `.env` for a fresh setup and set `DATABASE_URL` to a running PostgreSQL database your migration role owns. A local example is `postgresql+psycopg://localhost/clearpath`. Set `CLEARPATH_DEMO_MODE=1` in the local configuration to enable the demo profile picker. Set `OPENAI_API_KEY` in the server configuration to complete automated reviews of new uploads and reruns.
+Set `DATABASE_URL` to your local database, for example `postgresql+psycopg://127.0.0.1/clearpath`, and set `CLEARPATH_DEMO_MODE=1`. Leave `OPENAI_API_KEY` empty to browse recorded reviews locally. Set a valid key to run automated checks on new uploads and reruns. The server sends those fictional assets or their extracted content to OpenAI. The root `.env` is ignored by Git and read by the server. Process environment variables take precedence.
 
 ```sh
 npm run db -- upgrade head
@@ -37,22 +46,62 @@ npm run db:seed -- --demo
 npm run dev
 ```
 
-The demo seed provides nine fictional campaigns across personal loans, credit cards, and mortgage prequalification. It includes eight visual assets, version histories, and automated evidence available offline. Re-running the seed preserves existing records. Run `npm run db:seed` for catalog and accounts only.
+Open [ClearPath](http://127.0.0.1:5173/). FastAPI runs on port 8000 with [API docs](http://127.0.0.1:8000/api/docs) and a [health endpoint](http://127.0.0.1:8000/api/health). The demo seed loads nine campaigns and includes recorded findings and version histories that can be opened without an OpenAI key. Repeat seeding preserves existing edits and decisions.
 
-### Try the submission and review workflow
+## Preset profiles
 
-Open [ClearPath](http://127.0.0.1:5173/) and choose a preset profile. Submitters find their organization's work in **My submissions**. Reviewers can open **Operational metrics** in the queue alongside the seeded campaigns. Policy Administrators publish changes from **Policy library**. Use **Log out** in the sidebar to switch profiles.
+Choose a profile on the local picker. Use **Log out** in the sidebar to return to the picker and switch roles.
 
-The [demo walkthrough](docs/demo-walkthrough.md) includes upload-ready assets, a live submission-to-approval script, examples for the offline path, and the definitions behind the throughput report.
+| Profile | Opens | Use it to |
+| --- | --- | --- |
+| **Submitter** · Jamie Chen, Growth Marketing | **Submission portal** (`/submit`) | Upload creative, track **My submissions**, read decisions, and submit revisions for Growth Marketing. |
+| **Reviewer** · Morgan Ellis | **Review queue** (`/queue`) | Search and prioritize submissions, open the review workspace, inspect evidence and history, and record decisions. The **Policy library** is available for reference. |
+| **Policy Administrator** · Alex Rivera | **Policy library** (`/policies`) | Browse product terms and rules, publish catalog revisions, and retire policies. |
 
-The picker is intended for the fictional local database and is available only on localhost. If the model is unavailable, the asset and submission are saved and the worker reports the failure.
+![ClearPath demo picker showing the three preset profiles](docs/screenshots/demo-profiles.png)
+
+## Try the submission and review workflow
+
+Use the fictional **Make room** loan creative. Following the upload and revision steps through fresh automated checks requires a configured OpenAI key.
+
+1. **Submitter.** In **New submission**, enter a unique campaign name such as **Demo – Make room**. Select **ClearPath Flex Personal Loan** and **Email**, set the audience to “Existing customers,” and enter “Spring email linking to the rate-check page” as the purpose. Upload [Make room v1](server/app/demo_assets/make-room-v1.png), choose **Submit for review**, then open **Track this submission**.
+2. **Reviewer.** Find the campaign in **Review queue** and open it after the checks complete. In **Findings**, select the APR evidence quote to locate it on the original. The ad shows 5.99% and $45,000. The approved starting APR and maximum are 6.99% and $35,000. Open **Requirements** for the captured product and policy revisions, and **Execution history** for the seven recorded stages.
+3. **Reviewer.** In **Reviewer decision**, select **Request changes**, enter a rationale asking the submitter to correct the APR and principal and put the full APR range and qualifying factors alongside the rate, then choose **Record decision**.
+4. **Submitter.** Open the campaign from **My submissions**, read the **Reviewer decision**, and attach [Make room v2](server/app/demo_assets/make-room-v2.png) under **Upload a revision**. Choose **Submit revised asset**. The revised asset starts its own automated review.
+5. **Reviewer.** Open the latest version once its checks finish. Use **Compare versions** to inspect added and removed copy and the findings from both versions. Choose **Compare original assets** to inspect the files side by side. After verifying the corrections, select **Approve**, enter your rationale, and choose **Record decision**. Open **Audit trail** and check that the two decisions belong to their respective versions.
+6. **Policy Administrator.** Search **Policy library** for `DSC-01` and open the policy. Use **New policy revision** to clarify where the full APR range and qualification should appear. Choose **Publish revision** and inspect **Revision history**. New runs capture the latest applicable revisions. An earlier attempt still points to the requirements it captured at queue time.
+
+**Use recorded reviews offline.** In **My submissions**, open the seeded **Make room for what's next** and select version 1 to read its existing change request. In the reviewer workspace, select version 1 for its evidence and execution history. Then compare it with version 2, which has completed checks and awaits approval on a fresh seed. Use **Daily essentials** to inspect a seeded approval. You can test uploads, human decisions, and catalog edits locally. Fresh automated attempts report a failure if the OpenAI key is missing.
+
+![Reviewer workspace showing the original loan creative and its automated findings](docs/screenshots/review-evidence.png)
+
+![Comparison of the original and revised loan creative](docs/screenshots/version-comparison.png)
+
+![Policy Administrator viewing the APR disclosure rule and its revision history](docs/screenshots/policy-library.png)
+
+[More fictional examples and the throughput metrics guide](docs/demo-walkthrough.md)
+
+## Checks
+
+```sh
+npm run check
+npm run build
+```
+
+`npm run check` runs lint, type checks, and tests. Set `CLEARPATH_TEST_DATABASE_URL` to a PostgreSQL test database where your role can create schemas to include the integration tests. They create and drop disposable schemas. Use `npm run db:test` to run just those tests. Live OpenAI tests are opt-in. [Prompt 10 verification report](docs/requirements-verification.md)
 
 ## Production serving
 
-Set `CLEARPATH_DEMO_MODE=0`, configure a persistent PostgreSQL database and the server's OpenAI key, and run `npm run db -- upgrade head`. Build with `npm run build` and serve the client and worker together with `npm start`. The server listens on loopback port 8000 by default. Pass `--host` and `--port` after `npm start --` when the deployment requires a different bind address. Use an HTTPS origin for browser and API access.
+After `npm run build` writes the client to `client/dist`, stop the development server to free port 8000 and run `npm start`. Open the [built app](http://127.0.0.1:8000/) to use the client, API, and background worker from the same server.
 
-Operators issue an active account's bearer token with `npm run db:token -- <email>`. Enter the token on the browser sign-in screen or use it in the API Authorization header. Browser sign-in keeps the token in memory for the current page session. Reloading the page or logging out requires a new sign-in.
+For deployment, set `CLEARPATH_DEMO_MODE=0`, configure persistent PostgreSQL and an OpenAI key, run the migrations, and use HTTPS for browser and API access. Issue an active account's token with `npm run db:token -- <email>`. The browser keeps the token in memory for the current page session.
 
-Set `CLEARPATH_TEST_DATABASE_URL` to a PostgreSQL test database where your role can create schemas. Each integration test creates and drops its own disposable schema and runs the migrations in it. Both `npm run db:test` and `npm run check` include these tests when the variable is set. The health endpoint and unit tests work without PostgreSQL or OpenAI credentials.
+## Manual testing checklist
 
-See the [review API contracts](docs/review-api.md), [review engine interfaces](docs/review-engine.md), [architecture](docs/architecture.md), [fictional compliance assumptions](docs/fictional-compliance.md), and [build plan](docs/build-plan.md).
+- [ ] Open each preset profile and verify its landing screen and sidebar tools. Log out between roles.
+- [ ] Submit a fictional asset, open its tracking link, and verify that it appears in **My submissions** and the reviewer queue.
+- [ ] Open a seeded version 1 finding, locate its quote on the asset, and check the captured requirements and seven execution stages.
+- [ ] Read the version 1 change request, compare versions 1 and 2, then record or inspect the version 2 approval and audit trail.
+- [ ] Publish a policy revision in the fictional database. Check its history and confirm that the reviewer can read the earlier captured revision.
+
+[Build plan](docs/build-plan.md)
