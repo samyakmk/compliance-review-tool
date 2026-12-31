@@ -296,6 +296,9 @@ class ReviewRun(Record, Base):
             ["product_revision_id", "product_id"],
             ["product_revisions.id", "product_revisions.product_id"],
         ),
+        ForeignKeyConstraint(
+            ["retry_of_run_id", "version_id"], ["review_runs.id", "review_runs.version_id"],
+        ),
         UniqueConstraint("id", "version_id"),
         UniqueConstraint("version_id", "attempt"),
         CheckConstraint("attempt > 0", name="positive_attempt"),
@@ -317,6 +320,16 @@ class ReviewRun(Record, Base):
             unique=True,
             postgresql_where=text("status IN ('queued', 'running')"),
         ),
+        Index(
+            "ix_review_runs_available",
+            "available_at", "id",
+            postgresql_where=text("status = 'queued'"),
+        ),
+        Index(
+            "ix_review_runs_started",
+            "started_at", "id",
+            postgresql_where=text("status = 'running'"),
+        ),
     )
 
     version_id: Mapped[UUID]
@@ -327,10 +340,25 @@ class ReviewRun(Record, Base):
     requested_by_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"))
     engine_version: Mapped[str] = mapped_column(String(100))
     status: Mapped[RunStatus] = mapped_column(choices(RunStatus, "run_status"))
+    retry_of_run_id: Mapped[UUID | None] = mapped_column(unique=True)
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp(),
+    )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     summary: Mapped[JsonObject | None] = mapped_column(JSONB(none_as_null=True))
     error: Mapped[str | None] = mapped_column(Text)
+
+
+class ReviewRequest(Base):
+    """A committed API mutation receipt, scoped to the authenticated account."""
+
+    __tablename__ = "review_requests"
+
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    request_digest: Mapped[str] = mapped_column(String(64))
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("review_runs.id"), unique=True)
 
 
 class ReviewStep(Record, Base):
@@ -356,6 +384,10 @@ class ReviewStep(Record, Base):
     evidence: Mapped[list[Evidence]] = mapped_column(JSONB)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error: Mapped[str | None] = mapped_column(Text)
+
+    @property
+    def started_at(self) -> datetime:
+        return self.created_at
 
 
 class Finding(Record, Base):

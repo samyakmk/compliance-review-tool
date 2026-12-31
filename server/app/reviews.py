@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import Select, func, select
+from sqlalchemy.orm import Session, defer
 
 from app.auth import MissingRecord, Principal, StateConflict, require_role
 from app.catalog import review_catalog
@@ -125,7 +125,7 @@ def _queue_review(
     approved_product, policies = review_catalog(
         session, product, version.channel, organization.kind
     )
-    run = ReviewRun(
+    return _add_run(session, ReviewRun(
         version_id=version.id,
         product_id=product.id,
         product_revision_id=approved_product.id,
@@ -134,49 +134,85 @@ def _queue_review(
         requested_by_id=actor.id,
         engine_version=engine_version,
         status=RunStatus.QUEUED,
-    )
+    ))
+
+
+def _add_run(session: Session, run: ReviewRun) -> ReviewRun:
     session.add(run)
     session.flush()
+    details: JsonObject = {"attempt": run.attempt}
+    if run.retry_of_run_id is not None:
+        details["retry_of_run_id"] = str(run.retry_of_run_id)
     audit(
         session,
         AuditAction.REVIEW_QUEUED,
-        {"attempt": run.attempt},
-        actor_id=actor.id,
-        version_id=version.id,
+        details,
+        actor_id=run.requested_by_id if run.retry_of_run_id is None else None,
+        version_id=run.version_id,
         run_id=run.id,
     )
     return run
 
 
+def _runs_for_version(version_id: UUID) -> Select[tuple[ReviewRun]]:
+    return (
+        select(ReviewRun)
+        .where(ReviewRun.version_id == version_id)
+        .order_by(ReviewRun.attempt.desc())
+    )
+
+
 def list_reviews(session: Session, actor: Principal, version_id: UUID) -> list[ReviewRun]:
     require_role(actor, Role.REVIEWER)
     get_version(session, actor, version_id)
-    return list(
-        session.scalars(
-            select(ReviewRun)
-            .where(ReviewRun.version_id == version_id)
-            .order_by(ReviewRun.attempt.desc())
-        )
-    )
+    return list(session.scalars(_runs_for_version(version_id)))
 
 
-def _review_for_version(session: Session, version_id: UUID, run_id: UUID) -> ReviewRun:
-    run = session.scalar(
-        select(ReviewRun).where(
-            ReviewRun.id == run_id,
-            ReviewRun.version_id == version_id,
-        )
+def list_review_progress(session: Session, actor: Principal, version_id: UUID) -> list[ReviewRun]:
+    get_version(session, actor, version_id)
+    query = _runs_for_version(version_id).options(
+        defer(ReviewRun.policies, raiseload=True),
+        defer(ReviewRun.summary, raiseload=True),
     )
+    return list(session.scalars(query))
+
+
+def _review_for_version(
+    session: Session, version_id: UUID, run_id: UUID, *, lock: bool = False,
+) -> ReviewRun:
+    query = select(ReviewRun).where(
+        ReviewRun.id == run_id,
+        ReviewRun.version_id == version_id,
+    )
+    run = session.scalar(query.with_for_update(read=True) if lock else query)
     if run is None:
         raise MissingRecord("Review run not found for this version.")
     return run
+
+
+def review_progress(
+    session: Session, actor: Principal, version_id: UUID, run_id: UUID,
+) -> tuple[ReviewRun, list[ReviewStep]]:
+    get_version(session, actor, version_id)
+    run = _review_for_version(session, version_id, run_id, lock=True)
+    steps = session.scalars(
+        select(ReviewStep)
+        .where(ReviewStep.run_id == run_id)
+        .options(
+            defer(ReviewStep.inputs, raiseload=True),
+            defer(ReviewStep.result, raiseload=True),
+            defer(ReviewStep.evidence, raiseload=True),
+        )
+        .order_by(ReviewStep.position)
+    )
+    return run, list(steps)
 
 
 def read_review(
     session: Session, actor: Principal, version_id: UUID, run_id: UUID
 ) -> ReviewDetails:
     require_role(actor, Role.REVIEWER)
-    run = _review_for_version(session, version_id, run_id)
+    run = _review_for_version(session, version_id, run_id, lock=True)
     product = session.get_one(ProductRevision, run.product_revision_id)
     steps = list(
         session.scalars(
@@ -453,6 +489,7 @@ def fail_review(
     *,
     partial_result: JsonObject | None = None,
     evidence: list[Evidence] | None = None,
+    retry_at: datetime | None = None,
 ) -> None:
     if not error.strip():
         raise ValueError("Provide a reviewer-safe error description.")
@@ -480,3 +517,16 @@ def fail_review(
         version_id=run.version_id,
         run_id=run.id,
     )
+    if retry_at is not None and run.retry_of_run_id is None:
+        _add_run(session, ReviewRun(
+            version_id=run.version_id,
+            product_id=run.product_id,
+            product_revision_id=run.product_revision_id,
+            policies=run.policies,
+            attempt=run.attempt + 1,
+            requested_by_id=run.requested_by_id,
+            engine_version=run.engine_version,
+            status=RunStatus.QUEUED,
+            retry_of_run_id=run.id,
+            available_at=retry_at,
+        ))

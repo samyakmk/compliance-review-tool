@@ -1,6 +1,6 @@
 # ClearPath
 
-ClearPath helps financial marketing and compliance teams review marketing assets against approved claims, disclosures, and policy requirements. It includes a PostgreSQL data layer and a navigable submission portal, queue, review workspace, and policy library. The Python review engine runs seven evidence-backed checks on submissions and revisions. The client screens use fictional examples pending live workflow integration.
+ClearPath helps financial marketing and compliance teams review marketing assets against approved claims, disclosures, and policy requirements. FastAPI accepts assets and runs seven evidence-backed checks in the background, with execution history stored in PostgreSQL. The submission portal, queue, review workspace, and policy library screens use fictional examples.
 
 ## Local development
 
@@ -16,9 +16,9 @@ Open [ClearPath](http://127.0.0.1:5173) or the [FastAPI documentation](http://12
 | Command | Purpose |
 | --- | --- |
 | `npm run setup` | Install client and server dependencies |
-| `npm run dev` | Run Vite with hot reload and FastAPI on port 8000 |
+| `npm run dev` | Run Vite with hot reload and FastAPI with its review worker on port 8000 |
 | `npm run build` | Type-check and build the client into `client/dist` |
-| `npm start` | Serve the built client and API together on port 8000 |
+| `npm start` | Serve the built client and FastAPI with its review worker on port 8000 |
 | `npm test` | Run Vitest and pytest |
 | `npm run lint` | Run ESLint and Ruff |
 | `npm run typecheck` | Run TypeScript and mypy |
@@ -48,4 +48,4 @@ unset clearpath_token
 
 Set `CLEARPATH_TEST_DATABASE_URL` to a PostgreSQL test database where your role can create schemas. Each integration test creates and drops its own disposable schema and runs the migrations in it. Both `npm run db:test` and `npm run check` include these tests when the variable is set. The demo screens, health endpoint, and other tests work without PostgreSQL or OpenAI credentials.
 
-See the [review engine interfaces](docs/review-engine.md), [architecture](docs/architecture.md), [fictional compliance assumptions](docs/fictional-compliance.md), and [build plan](docs/build-plan.md).
+See the [review API contracts](docs/review-api.md), [review engine interfaces](docs/review-engine.md), [architecture](docs/architecture.md), [fictional compliance assumptions](docs/fictional-compliance.md), and [build plan](docs/build-plan.md).

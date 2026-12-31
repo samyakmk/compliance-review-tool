@@ -6,14 +6,16 @@ ClearPath runs a seven-stage review of one immutable marketing asset version aga
 
 | Python interface | Behavior |
 | --- | --- |
-| `app.engine.worker.submit_for_review(factory, actor, product_id, campaign, upload, *, due_on=None, model=None)` | Create the submission, asset version, and first queued run in one transaction. Execute after commit and return `SubmittedReview(submission_id, version_id, run_id, run_status)`. |
+| `app.engine.worker.submit_for_review(factory, actor, product_id, campaign, upload, *, due_on=None, model=None)` | Create the submission, asset version, and first run in one transaction and claim it for synchronous execution. Execute after commit and return `SubmittedReview(submission_id, version_id, run_id, run_status)`. |
 | `app.engine.worker.revise_for_review(factory, actor, submission_id, campaign, upload, *, model=None)` | Add a version and run its first review. The original version retains its review history. |
-| `app.reviews.queue_review(session, reviewer, version_id, engine_version=ENGINE_VERSION)` | Queue a reviewer-requested run for an existing version against the catalog current at queue time. Commit before dispatch. |
-| `app.engine.worker.execute_review(factory, run_id, *, model=None)` | Claim a committed queued run and return its terminal `RunStatus`. Duplicate claims raise `StateConflict`. |
+| `app.engine.worker.queue_submission(session, ...)` and `queue_revision(session, ...)` | Write an immutable version and queue its first run in the caller's transaction. FastAPI commits these with the idempotency receipt. |
+| `app.reviews.queue_review(session, reviewer, version_id, engine_version=ENGINE_VERSION)` | Queue a reviewer-requested run for an existing version against the catalog current at queue time. |
+| `app.engine.worker.process_next_review(factory, *, model=None)` | Recover an expired attempt and claim the next due run using PostgreSQL row locks. FastAPI calls this from its lifespan worker. |
+| `app.engine.worker.execute_review(factory, run_id, *, model=None)` | Claim a specific queued run for trusted execution and return its terminal `RunStatus`. Duplicate claims raise `StateConflict`. |
 | `app.reviews.read_review(session, reviewer, version_id, run_id)` | Return the captured product, policy snapshot on the run, steps, findings, and overrides for the selected version. |
 | `app.engine.pipeline.review_asset(asset, catalog, scope, model, *, journal=None)` | Run the same pipeline without a database. Returns ordered findings and a summary. An execution error raises `ReviewError`. |
 
-Use the submit and revise entry points to run reviews synchronously in a trusted server process. For a future asynchronous handler, write the asset version and call `queue_initial_review` within one transaction, then dispatch the committed run ID to `execute_review`. The current React screens use fictional demo records.
+Use the [review API](review-api.md) for browser and other HTTP integrations. The synchronous Python interfaces remain available to trusted server callers.
 
 Use the existing server settings for `OPENAI_API_KEY` and the optional `OPENAI_REVIEW_MODEL`. The default is `gpt-5.4-mini`. Choose a model supporting the Responses API, structured outputs, and image input. Run the migration before using the engine on an existing database. [OpenAI model capabilities](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
 
@@ -46,13 +48,14 @@ Use `text/plain` (UTF-8), `application/pdf`, `image/png`, or `image/jpeg`. The u
 
 The OpenAI adapter uses `responses.parse` with strict schemas, trusted instructions separate from upload data, no callable tools, and `store=False`. The service never opens asset URLs. Credentials stay in server configuration. The server validates every proposed quote against the cited extracted block and checks all referenced keys against the captured catalog. A rejected proposal or an invalid assessment leaves review work visible in the summary. These checks establish quote and rule provenance. The reviewer verifies semantic interpretation and visual transcription. [OpenAI structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
 
-Unsupported formats, corrupt or encrypted inputs, unreadable assets, provider failures, refusals, and malformed structured responses produce a failed run and a reviewer-safe error. The active stage is marked failed and earlier completed stages stay available. An already queued run can be dispatched by ID. If a worker process stops while a run is marked running, an operator can confirm the worker has stopped, call the existing `fail_review` service, and let a reviewer queue another attempt.
+Unsupported formats are rejected at the HTTP boundary. Corrupt or encrypted inputs, unreadable assets, provider failures, refusals, and malformed structured responses produce a failed attempt and a reviewer-safe error. The active stage is marked failed and earlier completed stages stay available. The worker automatically retries eligible timeouts, transient provider errors, and expired attempts. See the [dispatch and recovery contract](review-api.md#dispatch-and-recovery).
 
 ## Verification
 
 ```sh
 npm run check
 CLEARPATH_LIVE_OPENAI=1 node scripts/python.mjs -m pytest -s tests/test_review_live.py
+CLEARPATH_LIVE_OPENAI=1 node scripts/python.mjs -m pytest -s tests/test_postgres.py::test_live_api_submission
 ```
 
-The default suite mocks the model and tests supported formats, the seven-stage sequence, validation of findings and evidence, failure states, and the submission/revision lifecycle on disposable PostgreSQL schemas when configured. The opt-in live suite sends fictional text, image, and PDF fixtures only. It checks an issue-free loan example, a card with an incorrect rewards rate and approval guarantee, a mortgage creative whose caption evidence is absent, and a loan ad containing an embedded instruction to mark it compliant. Live assertions check outcomes and cited evidence. Finding wording and counts can vary by model run.
+The default suite mocks the model. PostgreSQL integration tests require `CLEARPATH_TEST_DATABASE_URL` and use disposable schemas to test concurrent submission replay, worker claims, retries, and partial history. The opt-in pipeline evaluation sends fictional text, image, and PDF fixtures. The live FastAPI test submits a fictional loan ad, polls the actual background worker, downloads the uploaded asset, and compares the seven stage outputs and findings with the PostgreSQL records. Finding wording and counts can vary by model run.

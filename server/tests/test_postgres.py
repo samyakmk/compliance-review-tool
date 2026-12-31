@@ -1,12 +1,14 @@
 """Integration tests against an isolated PostgreSQL schema per test."""
 
+import asyncio
 import os
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
-from uuid import uuid4
+from time import monotonic
+from uuid import UUID, uuid4
 
 import pytest
 from alembic import command
@@ -38,10 +40,18 @@ from app.data import (
     read_asset,
     revise_submission,
 )
-from app.engine.types import ENGINE_VERSION
-from app.engine.worker import execute_review, revise_for_review, submit_for_review
+from app.engine import worker
+from app.engine.types import ENGINE_VERSION, ReviewError
+from app.engine.worker import (
+    execute_review,
+    process_next_review,
+    queue_submission,
+    revise_for_review,
+    submit_for_review,
+)
 from app.main import create_app
 from app.models import (
+    MAX_ASSET_BYTES,
     Account,
     Asset,
     AuditAction,
@@ -51,13 +61,16 @@ from app.models import (
     Decision,
     Disposition,
     Evidence,
+    Finding,
     Outcome,
     ReviewRun,
+    ReviewStep,
     Role,
     RunStatus,
     Severity,
     Stage,
     StepStatus,
+    Submission,
     SubmissionVersion,
 )
 from app.reviews import (
@@ -532,3 +545,289 @@ def test_engine_runs_on_submission_and_revision_preserving_attempt_history(
         assert read_review(session, reviewer, submitted.version_id, submitted.run_id).findings
         retry = queue_review(session, reviewer, invalid.version_id, engine_version=ENGINE_VERSION)
         assert retry.attempt == 2
+
+
+def _submission_form(factory: sessionmaker[Session]) -> tuple[dict[str, str], dict[str, str]]:
+    with factory.begin() as session:
+        seed_reference_data(session)
+        product, _ = next(
+            pair for pair in current_products(session) if pair[0].category == Category.PERSONAL_LOAN
+        )
+        tokens = {
+            email: _login(session, email)[1] for email in (GROWTH, AFFILIATE, REVIEWER, ADMIN)
+        }
+    return {
+        "product_id": str(product.id),
+        "title": CAMPAIGN.title,
+        "channel": CAMPAIGN.channel.value,
+        "audience": CAMPAIGN.audience,
+        "context": '{"placement":"newsletter","locale":{"country":"US"}}',
+        "due_on": "2027-01-15",
+    }, tokens
+
+
+def _bearer(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.mark.anyio
+async def test_http_upload_is_atomic_idempotent_and_exposes_scoped_progress(
+    postgres: tuple[sessionmaker[Session], Config],
+) -> None:
+    factory, _ = postgres
+    form, tokens = _submission_form(factory)
+    growth = _bearer(tokens[GROWTH])
+    reviewer = _bearer(tokens[REVIEWER])
+    affiliate = _bearer(tokens[AFFILIATE])
+    upload = {"file": ("review.txt", b"Borrow up to $70,000. Guaranteed approval.", "text/plain")}
+    model = ScriptedModel({"issues": [], "policy_assessments": [], "disclosure_assessments": []})
+    transport = ASGITransport(app=create_app())
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        product_response = await client.get("/api/products", headers=growth)
+        assert product_response.status_code == 200
+        assert form["product_id"] in {item["id"] for item in product_response.json()}
+        assert (await client.post(
+            "/api/submissions", headers=growth, data=form, files=upload,
+        )).status_code == 422
+        headers = {**growth, "Idempotency-Key": "initial"}
+        first, replay = await asyncio.gather(*(
+            client.post("/api/submissions", headers=headers, data=form, files=upload)
+            for _ in range(2)
+        ))
+        assert first.status_code == replay.status_code == 202
+        assert first.json() == replay.json()
+        receipt = first.json()
+        progress_url = first.headers["Location"]
+        assert progress_url == receipt["progress_url"]
+        assert receipt["run_status"] == "queued"
+        progress = await client.get(progress_url, headers=growth)
+        assert progress.json()["steps"] == [] and progress.json()["total_steps"] == 7
+        assert (await client.get(progress_url, headers=affiliate)).status_code == 404
+        assert (await client.get(progress_url, headers=_bearer(tokens[ADMIN]))).status_code == 403
+        assert (await client.get(progress_url)).status_code == 401
+        assert (await client.post(
+            "/api/submissions", headers=headers, data={**form, "title": "Different"}, files=upload,
+        )).status_code == 409
+        assert (await client.post(
+            "/api/submissions", headers=headers, data=form,
+            files={"file": ("review.txt", b"Different bytes.", "text/plain")},
+        )).status_code == 409
+        assert (await client.post(
+            "/api/submissions", headers=headers, data={**form, "context": '{"nul":"\\u0000"}'},
+            files=upload,
+        )).status_code == 422
+        assert (await client.post(
+            "/api/submissions", headers=headers, data=form,
+            files={"file": ("large.txt", b" " * (MAX_ASSET_BYTES + 1), "text/plain")},
+        )).status_code == 413
+        assert (await client.post(
+            "/api/submissions", headers=headers, data=form,
+            files={"file": ("unsupported.zip", b"test", "application/zip")},
+        )).status_code == 415
+        assert (await client.post(
+            "/api/submissions", headers={**reviewer, "Idempotency-Key": "denied"},
+            data=form, files=upload,
+        )).status_code == 403
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            claimed = list(pool.map(lambda _: process_next_review(factory, model=model), range(2)))
+        assert sorted(claimed) == [False, True]
+        assert len(model.requests) == 1
+        with factory() as session:
+            assert session.scalar(select(func.count()).select_from(Asset)) == 1
+            assert session.scalar(select(func.count()).select_from(Submission)) == 1
+            assert session.scalar(select(func.count()).select_from(ReviewRun)) == 1
+        detail_url = progress_url.removesuffix("/progress")
+        assert (await client.get(detail_url, headers=growth)).status_code == 403
+        detail = (await client.get(detail_url, headers=reviewer)).json()
+        assert detail["run"]["status"] == "succeeded"
+        assert [step["position"] for step in detail["steps"]] == list(Stage)
+        assert "term:principal_max" in detail["findings"][0]["product_refs"]
+        current = (await client.get(progress_url, headers=growth)).json()
+        assert all(
+            step["status"] == "succeeded" and "result" not in step for step in current["steps"]
+        )
+        assert (await client.get(
+            f"/api/versions/{receipt['version_id']}/asset", headers=growth,
+        )).content == upload["file"][1]
+        assert (await client.post(
+            "/api/submissions", headers=headers, data=form, files=upload,
+        )).json()["run_status"] == "succeeded"
+
+        revision_form = {key: form[key] for key in ("title", "channel", "audience", "context")}
+        revisions = f"/api/submissions/{receipt['submission_id']}/versions"
+        revised = await client.post(
+            revisions, headers={**growth, "Idempotency-Key": "second"},
+            data=revision_form, files=upload,
+        )
+        assert revised.status_code == 202
+        assert revised.json()["version_id"] != receipt["version_id"]
+        wrong_version = f"/api/versions/{revised.json()['version_id']}/reviews/{receipt['run_id']}"
+        assert (await client.get(wrong_version, headers=reviewer)).status_code == 404
+
+        history_url = detail_url.rsplit("/", 1)[0]
+        rerun_headers = {**reviewer, "Idempotency-Key": "rerun"}
+        rerun = await client.post(history_url, headers=rerun_headers)
+        assert rerun.status_code == 202
+        assert (await client.post(history_url, headers=rerun_headers)).json() == rerun.json()
+        assert (await client.post(
+            history_url, headers={**reviewer, "Idempotency-Key": "different"},
+        )).status_code == 409
+        assert (await client.post(
+            history_url, headers={**growth, "Idempotency-Key": "rerun"},
+        )).status_code == 403
+        history = (await client.get(history_url, headers=growth)).json()
+        assert [run["status"] for run in history] == ["queued", "succeeded"]
+        assert all("policies" not in run for run in history)
+
+
+def test_worker_recovers_interrupted_steps_and_caps_automatic_retries(
+    postgres: tuple[sessionmaker[Session], Config], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    factory, _ = postgres
+    form, tokens = _submission_form(factory)
+    with factory.begin() as session:
+        actor = authenticate(session, tokens[GROWTH])
+        admin = authenticate(session, tokens[ADMIN])
+        assert actor and admin
+        version, run = queue_submission(session, actor, UUID(form["product_id"]), CAMPAIGN, UPLOAD)
+        start_review(session, run.id)
+        start_step(session, run.id, Stage.EXTRACT_CONTENT, {"filename": UPLOAD.filename})
+        finish_step(session, run.id, Stage.EXTRACT_CONTENT, {"blocks": []}, [EVIDENCE])
+        start_step(session, run.id, Stage.IDENTIFY_POLICIES, {"content_stage": 1})
+        # Automatic retries continue using the original policy snapshot after catalog publication.
+        publish_policy(session, admin, replace(POLICIES[0], requirement="New wording."))
+
+    monkeypatch.setattr(worker, "ATTEMPT_TIMEOUT", timedelta(0))
+    assert process_next_review(factory)
+    with factory() as session:
+        old = session.get_one(ReviewRun, run.id)
+        steps = session.scalars(
+            select(ReviewStep).where(ReviewStep.run_id == run.id).order_by(ReviewStep.position)
+        ).all()
+        assert old.status is RunStatus.FAILED and old.error and "attempt_expired" in old.error
+        assert steps[0].result == {"blocks": []} and steps[0].evidence == [EVIDENCE]
+        assert steps[1].status is StepStatus.FAILED and steps[1].error == old.error
+        assert steps[1].finished_at is not None
+        with pytest.raises(StateConflict):
+            finish_step(session, run.id, Stage.IDENTIFY_POLICIES, {}, [])
+        retry = session.scalars(
+            select(ReviewRun).where(ReviewRun.retry_of_run_id == run.id)
+        ).one()
+        assert retry.status is RunStatus.QUEUED and retry.attempt == 2
+        assert retry.policies == old.policies
+        assert retry.product_revision_id == old.product_revision_id
+        assert old.finished_at is not None and retry.available_at > old.finished_at
+    assert not process_next_review(factory)  # The retry is in its backoff window.
+    with factory.begin() as session:
+        start_review(session, retry.id)  # Simulate a second worker crash after it claims the retry.
+    assert process_next_review(factory)
+    with factory() as session:
+        assert session.get_one(ReviewRun, retry.id).status is RunStatus.FAILED
+        assert session.scalar(select(func.count()).select_from(ReviewRun)) == 2
+        assert session.get_one(SubmissionVersion, retry.version_id).id == version.id
+
+
+def test_worker_retries_a_transient_failure_after_persisting_partial_results(
+    postgres: tuple[sessionmaker[Session], Config], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    factory, _ = postgres
+    form, tokens = _submission_form(factory)
+    with factory.begin() as session:
+        actor = authenticate(session, tokens[GROWTH])
+        assert actor
+        _, run = queue_submission(session, actor, UUID(form["product_id"]), CAMPAIGN, UPLOAD)
+    model = ScriptedModel({"issues": [], "policy_assessments": [], "disclosure_assessments": []})
+
+    with monkeypatch.context() as patch:
+        def time_out(*args: object, **kwargs: object) -> None:
+            raise ReviewError("model_timeout", "Test timeout.", retryable=True)
+
+        patch.setattr(model, "parse", time_out)
+        patch.setattr(worker, "RETRY_DELAY", timedelta(0))
+        assert process_next_review(factory, model=model)
+    assert process_next_review(factory, model=model)
+    with factory() as session:
+        first = session.get_one(ReviewRun, run.id)
+        retry = session.scalars(select(ReviewRun).where(ReviewRun.retry_of_run_id == run.id)).one()
+        steps = session.scalars(
+            select(ReviewStep).where(ReviewStep.run_id == run.id).order_by(ReviewStep.position)
+        ).all()
+        assert first.status is RunStatus.FAILED
+        assert [step.status for step in steps] == [StepStatus.SUCCEEDED] * 4 + [StepStatus.FAILED]
+        assert steps[-1].error == first.error and steps[-1].inputs["model"] == model.name
+        assert retry.status is RunStatus.SUCCEEDED and retry.summary
+
+
+@pytest.mark.skipif(
+    os.environ.get("CLEARPATH_LIVE_OPENAI") != "1",
+    reason="Set CLEARPATH_LIVE_OPENAI=1 to test the real OpenAI-backed FastAPI workflow.",
+)
+@pytest.mark.anyio
+async def test_live_api_submission(postgres: tuple[sessionmaker[Session], Config]) -> None:
+    factory, _ = postgres
+    form, tokens = _submission_form(factory)
+    author = _bearer(tokens[GROWTH])
+    reviewer = _bearer(tokens[REVIEWER])
+    asset = b"ClearPath Personal Loan\nBorrow up to $70,000. Guaranteed approval."
+    app = create_app()
+    transport = ASGITransport(app=app)
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=transport, base_url="http://test") as client,
+    ):
+        submitted = await client.post(
+            "/api/submissions", headers={**author, "Idempotency-Key": "live-fictional-loan"},
+            data=form, files={"file": ("live-loan.txt", asset, "text/plain")},
+        )
+        assert submitted.status_code == 202, submitted.text
+        version_id = submitted.json()["version_id"]
+        history_url = f"/api/versions/{version_id}/reviews"
+        deadline = monotonic() + 180
+        while True:
+            history = (await client.get(history_url, headers=author)).json()
+            run = history[0]
+            if run["status"] in {"succeeded", "failed"} or monotonic() >= deadline:
+                break
+            await asyncio.sleep(0.25)
+        run_id = run["id"]
+        execution = (await client.get(f"{history_url}/{run_id}", headers=reviewer)).json()
+        assert run["status"] == "succeeded", (run["status"], run["error"])
+        download = await client.get(f"/api/versions/{version_id}/asset", headers=author)
+        assert download.status_code == 200 and download.content == asset
+        assert execution["findings"]
+        assert any("term:principal_max" in item["product_refs"] for item in execution["findings"])
+
+    expected = {
+        Stage.EXTRACT_CONTENT: "blocks",
+        Stage.IDENTIFY_POLICIES: "policy_candidates",
+        Stage.VERIFY_CLAIMS: "comparisons",
+        Stage.CHECK_DISCLOSURES: "checks",
+        Stage.CHECK_MISLEADING_CONTENT: "issues",
+        Stage.GENERATE_FINDINGS: "finding_ids",
+        Stage.SUMMARIZE: "assessment",
+    }
+    with factory() as session:
+        persisted = session.get_one(ReviewRun, UUID(run_id))
+        assert str(persisted.version_id) == version_id
+        assert persisted.policies
+        assert str(persisted.product_revision_id) == execution["product"]["id"]
+        assert persisted.summary and persisted.summary == execution["run"]["summary"]
+        steps = session.scalars(
+            select(ReviewStep)
+            .where(ReviewStep.run_id == persisted.id)
+            .order_by(ReviewStep.position)
+        ).all()
+        assert [step.position for step in steps] == list(Stage)
+        for step, output in zip(steps, execution["steps"], strict=True):
+            assert step.status is StepStatus.SUCCEEDED
+            assert step.inputs and step.inputs == output["inputs"]
+            assert step.error is None and step.finished_at and step.finished_at >= step.started_at
+            assert step.result is not None and step.result == output["result"]
+            assert expected[Stage(step.position)] in step.result
+            assert step.evidence == output["evidence"]
+        findings = session.scalars(select(Finding).where(Finding.run_id == persisted.id)).all()
+        assert {str(finding.id) for finding in findings} == {
+            item["id"] for item in execution["findings"]
+        }
+    print(f"Live FastAPI review persisted {len(steps)} stages and {len(findings)} findings.")

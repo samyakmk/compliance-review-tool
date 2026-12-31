@@ -30,8 +30,9 @@ type Region = Literal["top", "middle", "bottom", "full_page"]
 class ReviewError(Exception):
     """An execution failure with a stable code and a reviewer-safe description."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, *, retryable: bool = False) -> None:
         self.code = code
+        self.retryable = retryable
         super().__init__(f"{code}: {message}")
 
 

@@ -1,4 +1,8 @@
+from asyncio import to_thread
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
+from threading import Event, Thread
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
@@ -6,7 +10,29 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import router
-from app.config import REPO_ROOT
+from app.config import REPO_ROOT, load_settings
+from app.db import database_url, session_factory
+from app.engine.worker import run_worker
+
+
+@asynccontextmanager
+async def review_lifespan(_: FastAPI) -> AsyncIterator[None]:
+    if not load_settings().database_url:
+        yield
+        return
+    stop = Event()
+    worker = Thread(
+        target=run_worker,
+        args=(session_factory(database_url()), stop),
+        name="clearpath-reviews",
+        daemon=True,
+    )
+    worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        await to_thread(worker.join, 1)
 
 
 def create_app(client_dist: Path | None = None) -> FastAPI:
@@ -15,6 +41,7 @@ def create_app(client_dist: Path | None = None) -> FastAPI:
         docs_url="/api/docs",
         openapi_url="/api/openapi.json",
         redoc_url=None,
+        lifespan=review_lifespan,
     )
 
     app.include_router(router)

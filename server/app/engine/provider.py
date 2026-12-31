@@ -1,6 +1,6 @@
 """Server-side OpenAI Responses API adapter."""
 
-from openai import APIError, APIStatusError, OpenAI, OpenAIError
+from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI, OpenAIError
 from openai.types.responses import ResponseInputContentParam
 from pydantic import ValidationError
 
@@ -56,9 +56,18 @@ class OpenAIReviewModel:
         except APIStatusError as error:
             status = error.status_code
             raise ReviewError(
-                "model_unavailable", f"OpenAI returned HTTP {status}. Check server configuration."
+                "model_unavailable", f"OpenAI returned HTTP {status}.",
+                retryable=status in {408, 409, 429} or status >= 500,
             ) from None
-        except (APIError, OpenAIError):
+        except APITimeoutError:
+            raise ReviewError(
+                "model_timeout", "The OpenAI request timed out.", retryable=True,
+            ) from None
+        except APIConnectionError:
+            raise ReviewError(
+                "model_unavailable", "The OpenAI connection failed.", retryable=True,
+            ) from None
+        except OpenAIError:
             raise ReviewError("model_unavailable", "The OpenAI request failed.") from None
 
         if response.status != "completed":

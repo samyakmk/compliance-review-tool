@@ -1,0 +1,55 @@
+# Submission and review API
+
+Apply `npm run db -- upgrade head`, seed the fictional catalog with `npm run db:seed`, and set `DATABASE_URL` and `OPENAI_API_KEY` in the server environment or ignored root `.env`. The API and worker start together in `npm run dev` and `npm start`. The interactive contract is at `/api/docs` and the OpenAPI schema is at `/api/openapi.json`.
+
+Use an account-scoped `Authorization: Bearer <token>` header. Local operators issue tokens with `npm run db:token -- <email>`. PostgreSQL and OpenAI credentials stay server-side.
+
+## Endpoints
+
+| Method and path | Access and response |
+| --- | --- |
+| `GET /api/products` | Authenticated accounts get current product options with `id`, `code`, `category`, and `name`. Use `id` in the submission form. |
+| `POST /api/submissions` | Submitter uploads the first version and queues its first run. Returns `202`. |
+| `POST /api/submissions/{submission_id}/versions` | Submitter in the owning organization uploads a new immutable version and queues its first run. Returns `202`. |
+| `GET /api/versions/{version_id}/asset` | Owning submitter organization and reviewers can download the original bytes as an attachment. |
+| `GET /api/versions/{version_id}/reviews` | Owning submitter organization and reviewers get run history, newest attempt first. |
+| `GET /api/versions/{version_id}/reviews/{run_id}/progress` | Owning submitter organization and reviewers get the run state, `total_steps`, and ordered stage states. Stages appear when they start. |
+| `GET /api/versions/{version_id}/reviews/{run_id}` | Reviewers get the run, captured product and policies, ordered stages, findings, and finding overrides. |
+| `POST /api/versions/{version_id}/reviews` | Reviewer queues a fresh attempt against the current catalog. Takes no body. Returns `202`. |
+
+## Upload and replay
+
+Send uploads as `multipart/form-data`.
+
+| Field | Contract |
+| --- | --- |
+| `file` | One nonempty asset up to 5 MiB with a filename and media type. Supported types are `text/plain` (UTF-8), `application/pdf`, `image/png`, and `image/jpeg`. |
+| `title` | Campaign title, up to 200 characters. |
+| `channel` | `email`, `paid_social`, `landing_page`, `print`, or `other`. |
+| `audience` | Optional string up to 200 characters. Defaults to an empty string. |
+| `context` | Optional JSON object encoded as a text field, up to 16,384 characters. Defaults to `{}`. |
+| `product_id` | UUID of the selected product. Required on initial submission. Revisions inherit the product. |
+| `due_on` | Optional ISO date on initial submission. |
+
+All three POST endpoints require an `Idempotency-Key` header of 1 to 128 letters, digits, dots, underscores, or hyphens. Generate a fresh key for each intended mutation. Retry a lost or interrupted response with the same key and the same arguments and file. Concurrent requests with the same key and payload return the same submission, version, and run IDs. The receipt is scoped to the account and is committed with the mutation. Reuse with a different payload or endpoint returns `409`. A new key can create a separate submission with identical content.
+
+The `202` body includes `submission_id`, `version_id`, `run_id`, `run_status`, and `progress_url`. The `Location` header matches `progress_url`. A fresh response reports `queued`. Replays report the original run's current status. Other responses include `401` for missing or invalid credentials, `403` for an unavailable role, `404` for an inaccessible or missing record, `409` for an open run or a reused key with different inputs, `413` for an oversized upload, `415` for an unsupported request or asset media type, and `422` for validation errors.
+
+## Reading an execution
+
+Poll the progress URL for `queued`, `running`, `succeeded`, or `failed`. Stage statuses are `running`, `succeeded`, or `failed`. Each stage reports its position, start and completion time, and error if applicable. The execution detail additionally returns `inputs`, structured `result`, and source `evidence`. Evidence is an array of quote and locator pairs, with a page when applicable. Empty arrays indicate a stage had no source quotes to report. An unfinished or failed stage may have a null result.
+
+Positions 1–7 are extraction, policy selection, claims and terms, disclosures, misleading content, findings, and summary. A completed run includes its summary assessment and prioritized finding IDs. Findings link to the stage that recorded them and cite policy codes or product references in the captured revisions. A succeeded run has completed analysis. Approval requires a human decision. See the [automated review stages](review-engine.md#persisted-stages).
+
+## Dispatch and recovery
+
+- Upload storage, the immutable version, the first queued run, the audit entries, and the request receipt commit together. The worker polls every second when idle and uses `FOR UPDATE SKIP LOCKED` to claim a due run. PostgreSQL permits one open attempt per version.
+- Each attempt captures an exact product revision and a snapshot of applicable policy revisions. A stage start commits before processing, and the stage's result and evidence commit afterward. Findings and stage 6 commit together. Stage 7, the run summary, and its terminal status commit together. No database transaction stays open during the OpenAI call.
+- OpenAI connections and timeouts, HTTP 408, 409, 429 and 5xx responses, and attempts still running after six minutes qualify for one automatic retry. The worker marks the original attempt and any active stage failed, retains finished stages, and queues a new attempt with the same snapshot after a five-second delay. The new attempt starts at stage 1. Writes from an expired attempt are rejected after recovery.
+- Check history when a run fails. An automatic retry appears as a separate run whose `retry_of_run_id` points to the original. Poll the replacement run's progress. After terminal failure, a reviewer can request a new run with a fresh key. Reviewer-requested reruns capture the catalog current at queue time.
+
+To verify the API and persistence with OpenAI, set `CLEARPATH_TEST_DATABASE_URL` to a local PostgreSQL database where the test role can create schemas and use the configured server-side OpenAI key. The test submits a fictional asset and drops its disposable schema afterward.
+
+```sh
+CLEARPATH_LIVE_OPENAI=1 node scripts/python.mjs -m pytest -s tests/test_postgres.py::test_live_api_submission
+```

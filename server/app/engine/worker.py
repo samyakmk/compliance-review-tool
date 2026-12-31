@@ -1,11 +1,13 @@
 """Submission entry points and execution of a committed, version-scoped run."""
 
 import argparse
+import logging
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
+from threading import Event
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker, undefer
 
 from app.auth import MissingRecord, Principal, StateConflict
@@ -45,6 +47,11 @@ from app.reviews import (
     start_review,
     start_step,
 )
+
+LOGGER = logging.getLogger(__name__)
+ATTEMPT_TIMEOUT = timedelta(minutes=6)
+RETRY_DELAY = timedelta(seconds=5)
+POLL_SECONDS = 1
 
 
 @dataclass(frozen=True)
@@ -97,7 +104,12 @@ def execute_review(
     """Claim a queued run once and persist each stage around external calls."""
     with factory.begin() as session:
         start_review(session, run_id)
+    return _execute_started_review(factory, run_id, model=model)
 
+
+def _execute_started_review(
+    factory: sessionmaker[Session], run_id: UUID, *, model: ReviewModel | None = None,
+) -> RunStatus:
     provider = None
     try:
         with factory() as session:
@@ -124,19 +136,96 @@ def execute_review(
             model = provider
         review_asset(source, catalog, scope, model, journal=DatabaseJournal(factory, run_id))
     except ReviewError as error:
-        with factory.begin() as session:
-            fail_review(session, run_id, str(error))
+        _record_execution_failure(factory, run_id, str(error), retryable=error.retryable)
         return RunStatus.FAILED
-    except Exception:
-        # Keep the attempt recoverable even if internal code or the database rejects a step.
-        # Re-raise so trusted callers can distinguish unexpected failures from review errors.
-        with factory.begin() as session:
-            fail_review(session, run_id, "internal_error: The review could not complete.")
+    except Exception as error:
+        expired = not _record_execution_failure(
+            factory, run_id, "internal_error: The review could not complete.",
+        )
+        if expired and isinstance(error, StateConflict):
+            return RunStatus.FAILED
         raise
     finally:
         if provider is not None:
             provider.client.close()
     return RunStatus.SUCCEEDED
+
+
+def _record_execution_failure(
+    factory: sessionmaker[Session], run_id: UUID, error: str, *, retryable: bool = False,
+) -> bool:
+    with factory.begin() as session:
+        try:
+            fail_review(
+                session, run_id, error,
+                retry_at=datetime.now(UTC) + RETRY_DELAY if retryable else None,
+            )
+        except StateConflict:
+            # Recovery can close the attempt while an earlier worker is still returning.
+            return False
+    return True
+
+
+def process_next_review(
+    factory: sessionmaker[Session], *, model: ReviewModel | None = None,
+) -> bool:
+    """Recover one expired attempt and execute one available job, if present."""
+    now = datetime.now(UTC)
+    with factory.begin() as session:
+        expired_id = session.scalar(
+            select(ReviewRun.id)
+            .where(
+                ReviewRun.status == RunStatus.RUNNING,
+                ReviewRun.started_at <= now - ATTEMPT_TIMEOUT,
+            )
+            .order_by(ReviewRun.started_at, ReviewRun.id)
+            .with_for_update(skip_locked=True)
+            .limit(1)
+        )
+        if expired_id is not None:
+            fail_review(
+                session, expired_id,
+                "attempt_expired: The worker stopped or exceeded its execution window.",
+                retry_at=now + RETRY_DELAY,
+            )
+        run_id = session.scalar(
+            select(ReviewRun.id)
+            .where(ReviewRun.status == RunStatus.QUEUED, ReviewRun.available_at <= func.now())
+            .order_by(ReviewRun.available_at, ReviewRun.id)
+            .with_for_update(skip_locked=True)
+            .limit(1)
+        )
+        if run_id is not None:
+            start_review(session, run_id)
+    if run_id is not None:
+        _execute_started_review(factory, run_id, model=model)
+    return run_id is not None or expired_id is not None
+
+
+def run_worker(factory: sessionmaker[Session], stop: Event) -> None:
+    while not stop.is_set():
+        try:
+            if process_next_review(factory):
+                continue
+        except Exception as error:
+            # Driver and provider exceptions may include request details.
+            LOGGER.error("Review worker iteration failed (%s).", type(error).__name__)
+        stop.wait(POLL_SECONDS)
+
+
+def queue_submission(
+    session: Session, actor: Principal, product_id: UUID, campaign: Campaign, upload: Upload,
+    *, due_on: date | None = None,
+) -> tuple[SubmissionVersion, ReviewRun]:
+    version = create_submission(session, actor, product_id, campaign, upload, due_on=due_on)
+    return version, queue_initial_review(session, actor, version.id, engine_version=ENGINE_VERSION)
+
+
+def queue_revision(
+    session: Session, actor: Principal, submission_id: UUID, campaign: Campaign, upload: Upload,
+) -> tuple[SubmissionVersion, ReviewRun]:
+    version = revise_submission(session, actor, submission_id, campaign, upload)
+    return version, queue_initial_review(session, actor, version.id, engine_version=ENGINE_VERSION)
 
 
 def submit_for_review(
@@ -149,12 +238,12 @@ def submit_for_review(
     due_on: date | None = None,
     model: ReviewModel | None = None,
 ) -> SubmittedReview:
-    """Create a submission, queue its first run atomically, and execute it after commit."""
+    """Create a submission, claim its first run, and execute it after commit."""
     with factory.begin() as session:
-        version = create_submission(session, actor, product_id, campaign, upload, due_on=due_on)
-        run = queue_initial_review(session, actor, version.id, engine_version=ENGINE_VERSION)
+        version, run = queue_submission(session, actor, product_id, campaign, upload, due_on=due_on)
         submission_id, version_id, run_id = version.submission_id, version.id, run.id
-    status = execute_review(factory, run_id, model=model)
+        start_review(session, run_id)
+    status = _execute_started_review(factory, run_id, model=model)
     return SubmittedReview(submission_id, version_id, run_id, status)
 
 
@@ -169,10 +258,10 @@ def revise_for_review(
 ) -> SubmittedReview:
     """Add an immutable revision and execute its own first review."""
     with factory.begin() as session:
-        version = revise_submission(session, actor, submission_id, campaign, upload)
-        run = queue_initial_review(session, actor, version.id, engine_version=ENGINE_VERSION)
+        version, run = queue_revision(session, actor, submission_id, campaign, upload)
         version_id, run_id = version.id, run.id
-    status = execute_review(factory, run_id, model=model)
+        start_review(session, run_id)
+    status = _execute_started_review(factory, run_id, model=model)
     return SubmittedReview(submission_id, version_id, run_id, status)
 
 

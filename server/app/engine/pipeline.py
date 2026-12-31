@@ -92,6 +92,7 @@ def review_asset(
         json_object({
             "content_stage": Stage.EXTRACT_CONTENT.value,
             "product_revision_id": catalog.revision_id,
+            "policy_codes": sorted(catalog.policies),
             "scope": asdict(scope),
         }),
         identify_policies,
@@ -211,10 +212,13 @@ def review_asset(
     summary = stage(
         Stage.SUMMARIZE,
         {
+            "content_stage": Stage.EXTRACT_CONTENT.value,
             "findings_stage": Stage.GENERATE_FINDINGS.value,
             "coverage_stage": Stage.CHECK_MISLEADING_CONTENT.value,
         },
         summarize,
-        StepRecord,
+        lambda result: StepRecord(
+            result, [quote for item in findings for quote in item.evidence],
+        ),
     )
     return ReviewResult(findings, summary)
