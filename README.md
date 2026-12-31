@@ -1,6 +1,6 @@
 # ClearPath
 
-ClearPath helps financial marketing and compliance teams review marketing assets against approved claims, disclosures, and policy requirements. This foundation includes a navigable submission portal, queue, review workspace, and policy library with fictional examples.
+ClearPath helps financial marketing and compliance teams review marketing assets against approved claims, disclosures, and policy requirements. It includes a PostgreSQL data layer and a navigable submission portal, queue, review workspace, and policy library. The client screens use fictional examples while the automated review engine and live workflows are being built.
 
 ## Local development
 
@@ -23,14 +23,29 @@ Open [ClearPath](http://127.0.0.1:5173) or the [FastAPI documentation](http://12
 | `npm run lint` | Run ESLint and Ruff |
 | `npm run typecheck` | Run TypeScript and mypy |
 | `npm run check` | Run lint, type checks, and tests |
+| `npm run db -- upgrade head` | Apply Alembic migrations |
+| `npm run db:seed` | Load missing fictional catalog, organization, and account data |
+| `npm run db:token -- <email>` | Rotate an active account's bearer token |
+| `npm run db:test` | Run PostgreSQL integration tests |
 
 ## Server configuration
 
-The server reads the repository root `.env`. Process environment variables take precedence. The shell and initial checks run without PostgreSQL or OpenAI credentials.
+The server reads the ignored repository root `.env`, with process variables taking precedence. Use `.env.example` for a new file and set `DATABASE_URL` to a PostgreSQL database the migration role owns. A local example is `postgresql+psycopg://localhost/clearpath`. Keep `OPENAI_API_KEY` in the same server configuration.
 
-- Use `.env.example` as the template for a new local `.env`. Set `OPENAI_API_KEY` in the ignored `.env` or the server process environment for server-side OpenAI requests.
-- `DATABASE_URL` is required for Alembic. Use a local PostgreSQL database, for example `postgresql+psycopg://localhost/clearpath`.
+```sh
+npm run db -- upgrade head
+npm run db:seed
+npm run db -- check
+```
 
-Apply the migration baseline to a configured database with `npm run db -- upgrade head`. Preview its PostgreSQL SQL with `npm run db -- upgrade head --sql`.
+The seed command adds missing fictional product, policy, and organization records plus five demo accounts. It preserves existing catalog revisions. To try the authenticated identity endpoint, issue a token locally and pass it as an Authorization bearer credential. Rotating a token invalidates the previous one.
 
-See [Architecture](docs/architecture.md) for the domain, lifecycle, and directory layout, and [Build plan](docs/build-plan.md) for the full MVP roadmap.
+```sh
+clearpath_token=$(npm run --silent db:token -- reviewer@clearpath.example)
+curl -H "Authorization: Bearer $clearpath_token" http://127.0.0.1:8000/api/auth/me
+unset clearpath_token
+```
+
+Set `CLEARPATH_TEST_DATABASE_URL` to a PostgreSQL test database where your role can create schemas. Each integration test creates and drops its own disposable schema and runs the migrations in it. Both `npm run db:test` and `npm run check` include these tests when the variable is set. The demo screens, health endpoint, and other tests work without PostgreSQL or OpenAI credentials.
+
+See the [architecture](docs/architecture.md), [fictional compliance assumptions](docs/fictional-compliance.md), and [build plan](docs/build-plan.md).

@@ -17,7 +17,10 @@
     "lint": "npm run lint --workspace client && node scripts/python.mjs -m ruff check .",
     "typecheck": "npm run typecheck --workspace client && node scripts/python.mjs -m mypy",
     "check": "npm run lint && npm run typecheck && npm test",
-    "db": "node scripts/python.mjs -m alembic"
+    "db": "node scripts/python.mjs -m alembic",
+    "db:seed": "node scripts/python.mjs -m app.seed seed",
+    "db:token": "node scripts/python.mjs -m app.seed token",
+    "db:test": "node scripts/python.mjs -m pytest tests/test_postgres.py"
   },
   "devDependencies": {
     "concurrently": "9.2.5"

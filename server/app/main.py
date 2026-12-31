@@ -5,6 +5,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.api import router
 from app.config import REPO_ROOT
 
 
@@ -15,6 +16,8 @@ def create_app(client_dist: Path | None = None) -> FastAPI:
         openapi_url="/api/openapi.json",
         redoc_url=None,
     )
+
+    app.include_router(router)
 
     @app.get("/api/health", tags=["system"])
     def health() -> dict[str, Literal["ok"]]:

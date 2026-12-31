@@ -1,10 +1,10 @@
 # ClearPath architecture
 
-## Foundation
+## Application and data layer
 
 React and TypeScript render four routes with fictional examples. Vite proxies relative `/api` requests to FastAPI in development. After the build, FastAPI serves the client and API on one origin, including direct entry to each screen. `GET /api/health` checks that the API process is responding.
 
-The server owns configuration, SQLAlchemy metadata, the PostgreSQL driver, Alembic migration history, and the OpenAI SDK dependency. The baseline records the start of migration history. The core data layer, live OpenAI review execution, and human decisions are subsequent stages.
+Alembic revision `0002_data_layer` adds the PostgreSQL schema after the foundation baseline. The server can persist the full review lifecycle through typed service functions. FastAPI exposes bearer identity and protected asset downloads. The React screens still use demo records, and a later stage will connect them to these services and execute the automated checks.
 
 | Directory | Responsibility |
 | --- | --- |
@@ -12,9 +12,12 @@ The server owns configuration, SQLAlchemy metadata, the PostgreSQL driver, Alemb
 | `client/src/components/` | Shared presentation components |
 | `client/src/demo.ts` | Fictional assets, submissions, and review results |
 | `client/src/styles.css`, `client/tailwind.config.js` | Shared typography, color tokens, panels, controls, and focus states |
-| `server/app/` | FastAPI entry points, server configuration, and SQLAlchemy metadata |
+| `server/app/models.py` | SQLAlchemy models, enums, and typed catalog and evidence values |
+| `server/app/catalog.py`, `data.py`, `reviews.py` | Catalog publication, submission and asset access, review execution, and human actions |
+| `server/app/auth.py`, `api.py` | Bearer authentication, role checks, identity, and protected asset download |
+| `server/app/seed.py` | Fictional catalog and accounts, plus operator token issuance |
 | `server/migrations/` | Alembic configuration and revisions |
-| `server/tests/` | API and configuration tests |
+| `server/tests/` | API, configuration, and isolated PostgreSQL integration tests |
 | `scripts/` | npm entry point for the repository-local Python environment |
 
 ## Domain terms
@@ -25,10 +28,11 @@ The server owns configuration, SQLAlchemy metadata, the PostgreSQL driver, Alemb
 | Marketing asset | Content submitted by an internal marketing team or affiliate partner |
 | Submission | Review request with campaign, product, channel, submitter, ownership, and deadline |
 | Asset version | Immutable asset content and campaign context captured for a submission or revision |
-| Policy | Versioned approved term, required disclosure, or internal or regulatory rule |
+| Product revision | Published set of approved terms, claims, and required disclosures |
+| Policy revision | Published internal or regulatory rule with category, channel, and organization scope |
 | Review run | One execution of automated checks for a specific asset version |
 | Review step | One check with recorded inputs, results, status, and evidence |
-| Finding | Severity, reasoning, policy reference, evidence, and a suggested correction |
+| Finding | Severity, reasoning, an optional reference to a captured policy, asset evidence, and a suggested correction |
 | Decision | Human approval, request for changes, or escalation for an asset version |
 
 ## Review lifecycle
@@ -37,6 +41,18 @@ The server owns configuration, SQLAlchemy metadata, the PostgreSQL driver, Alemb
 2. An automated run extracts content, identifies applicable policies, verifies claims and product terms, checks disclosures, flags potentially misleading content, generates findings, and prioritizes issues in a summary. Persist the policy versions and each step’s inputs, results, status, and evidence. Record failures so a reviewer can see what completed and request a rerun.
 3. The review workspace pairs the asset with evidence, suggested corrections, and execution history. A reviewer can override a finding with a reason, approve the version, request changes, or escalate. Record the actor, time, and rationale for each action.
 4. A revision creates a new version that can be compared with earlier versions. A rerun creates a new review run. Preserve previous findings, overrides, and decisions. Approval applies only to the version selected by the reviewer.
+
+## Persistence and authorization
+
+- The submission groups versions by product and submitting organization and carries reviewer ownership and the deadline. Each new version freezes the campaign title, channel, audience, context, and one uploaded asset. The submission row serializes version numbering.
+- Store the original bytes in PostgreSQL `bytea` with a 5 MiB limit, filename, declared media type, and SHA-256 digest. Upload, version, and audit writes share a transaction, and PostgreSQL backups capture all three. Queries defer the bytes until explicitly requested. The download endpoint requires version access and returns the file as an attachment. Use persistent PostgreSQL storage for deployment.
+- Product and policy publication always appends a revision. The product code and category are fixed. An inactive latest policy revision retires its code from future reviews. Each queued run captures an immutable product revision ID and the full applicable policy revisions in a JSONB object keyed by policy code. One PostgreSQL statement selects both. A rerun captures the catalog current at its own queue time.
+- Composite foreign keys enforce the product and version boundary for runs, findings, overrides, decisions, and their audit records. Triggers protect uploaded bytes, versions, published revisions, decisions, findings, and audit entries from edits and deletions. Runs and steps accept execution transitions until they finish. The service serializes execution writes per run and allows one open attempt per version. Record step starts and completions in separate transactions around external calls so partial execution survives a failure.
+- Reviewers can make version-specific decisions independently of automation. A decision may cite a run from that same version. Finding overrides append a disposition and reason for that version and run. Use the latest human decision for a version's review status and retain prior decisions and overrides in its history. A revision starts with its own decision history.
+- Each account has one role. Submitters can submit, revise, and access assets and decisions for their own internal team or affiliate. Reviewers can read submissions across organizations, assign reviewers, queue reviews, override findings, and record decisions. Policy administrators publish product and policy revisions. Trusted server worker functions persist automated execution. Access checks run in the server services and the HTTP layer resolves account identity from the database on every authenticated request.
+- Local operators issue opaque bearer tokens with `npm run db:token`. PostgreSQL stores their digests. Rotation and account deactivation revoke access. Demo accounts are seeded without credentials. Use HTTPS for bearer credentials in deployment.
+
+See the [fictional compliance assumptions](fictional-compliance.md) for seeded terms and rule scope.
 
 ## Implementation conventions
 

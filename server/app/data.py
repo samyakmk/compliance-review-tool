@@ -1,0 +1,266 @@
+"""Typed submission and asset access. Callers own the transaction."""
+
+import re
+from dataclasses import dataclass, field
+from datetime import date
+from hashlib import sha256
+from uuid import UUID
+
+from sqlalchemy import Select, func, select
+from sqlalchemy.orm import Session, undefer
+
+from app.auth import AccessDenied, MissingRecord, Principal, require_role
+from app.models import (
+    MAX_ASSET_BYTES,
+    Account,
+    Asset,
+    AuditAction,
+    AuditEvent,
+    Channel,
+    JsonObject,
+    Product,
+    Role,
+    Submission,
+    SubmissionVersion,
+)
+
+
+@dataclass(frozen=True)
+class Upload:
+    filename: str
+    media_type: str
+    content: bytes = field(repr=False)
+
+
+@dataclass(frozen=True)
+class Campaign:
+    title: str
+    channel: Channel
+    audience: str
+    context: JsonObject = field(default_factory=dict)
+
+
+def audit(
+    session: Session,
+    action: AuditAction,
+    details: JsonObject,
+    *,
+    actor_id: UUID | None = None,
+    version_id: UUID | None = None,
+    run_id: UUID | None = None,
+) -> None:
+    session.add(
+        AuditEvent(
+            action=action,
+            details=details,
+            actor_id=actor_id,
+            version_id=version_id,
+            run_id=run_id,
+        )
+    )
+
+
+def _submission_query(actor: Principal) -> Select[tuple[Submission]]:
+    require_role(actor, Role.SUBMITTER, Role.REVIEWER)
+    query = select(Submission)
+    if actor.role == Role.SUBMITTER:
+        query = query.where(Submission.organization_id == actor.organization_id)
+    return query
+
+
+def list_submissions(session: Session, actor: Principal) -> list[Submission]:
+    return list(session.scalars(_submission_query(actor).order_by(Submission.created_at.desc())))
+
+
+def _submission(
+    session: Session,
+    actor: Principal,
+    submission_id: UUID,
+    *,
+    lock: bool = False,
+) -> Submission:
+    query = _submission_query(actor).where(Submission.id == submission_id)
+    submission = session.scalar(query.with_for_update() if lock else query)
+    if submission is None:
+        raise MissingRecord("Submission not found.")
+    return submission
+
+
+def get_version(session: Session, actor: Principal, version_id: UUID) -> SubmissionVersion:
+    scope = _submission_query(actor).with_only_columns(Submission.id)
+    version = session.scalar(
+        select(SubmissionVersion).where(
+            SubmissionVersion.id == version_id,
+            SubmissionVersion.submission_id.in_(scope),
+        )
+    )
+    if version is None:
+        raise MissingRecord("Submission version not found.")
+    return version
+
+
+def list_versions(
+    session: Session,
+    actor: Principal,
+    submission_id: UUID,
+) -> list[SubmissionVersion]:
+    scope = _submission_query(actor).where(Submission.id == submission_id)
+    return list(
+        session.scalars(
+            select(SubmissionVersion)
+            .where(
+                SubmissionVersion.submission_id.in_(scope.with_only_columns(Submission.id)),
+            )
+            .order_by(SubmissionVersion.number.desc())
+        )
+    )
+
+
+def read_asset(session: Session, actor: Principal, version_id: UUID) -> Asset:
+    version = get_version(session, actor, version_id)
+    asset = session.scalar(
+        select(Asset)
+        .options(undefer(Asset.content))
+        .where(
+            Asset.id == version.asset_id,
+        )
+    )
+    if asset is None:
+        raise MissingRecord("Asset not found.")
+    return asset
+
+
+def _validate_upload(campaign: Campaign, upload: Upload) -> None:
+    if not 0 < len(upload.content) <= MAX_ASSET_BYTES:
+        raise ValueError(f"An asset must contain 1 to {MAX_ASSET_BYTES} bytes.")
+    if (
+        not 0 < len(upload.filename) <= 255
+        or upload.filename in {".", ".."}
+        or re.search(r"[/\\\x00-\x1f\x7f]", upload.filename)
+    ):
+        raise ValueError("Provide a valid filename without path separators.")
+    if len(upload.media_type) > 127 or not re.fullmatch(
+        r"[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+",
+        upload.media_type,
+    ):
+        raise ValueError("Provide an asset media type without parameters.")
+    if not campaign.title.strip() or len(campaign.title) > 200 or len(campaign.audience) > 200:
+        raise ValueError(
+            "Provide a campaign title and limit the title and audience to 200 characters."
+        )
+
+
+def _append_version(
+    session: Session,
+    actor: Principal,
+    submission: Submission,
+    number: int,
+    campaign: Campaign,
+    upload: Upload,
+) -> SubmissionVersion:
+    asset = Asset(
+        filename=upload.filename,
+        media_type=upload.media_type.lower(),
+        size_bytes=len(upload.content),
+        sha256=sha256(upload.content).hexdigest(),
+        content=upload.content,
+    )
+    session.add(asset)
+    session.flush()
+    version = SubmissionVersion(
+        submission_id=submission.id,
+        product_id=submission.product_id,
+        number=number,
+        asset_id=asset.id,
+        created_by_id=actor.id,
+        title=campaign.title,
+        channel=campaign.channel,
+        audience=campaign.audience,
+        campaign_context=campaign.context,
+    )
+    session.add(version)
+    session.flush()
+    audit(
+        session,
+        AuditAction.VERSION_SUBMITTED,
+        {"number": number},
+        actor_id=actor.id,
+        version_id=version.id,
+    )
+    return version
+
+
+def create_submission(
+    session: Session,
+    actor: Principal,
+    product_id: UUID,
+    campaign: Campaign,
+    upload: Upload,
+    *,
+    due_on: date | None = None,
+) -> SubmissionVersion:
+    require_role(actor, Role.SUBMITTER)
+    if actor.organization_id is None:
+        raise AccessDenied("Submitters must belong to an organization.")
+    if session.get(Product, product_id) is None:
+        raise MissingRecord("Product not found.")
+    _validate_upload(campaign, upload)
+    submission = Submission(
+        product_id=product_id,
+        organization_id=actor.organization_id,
+        created_by_id=actor.id,
+        due_on=due_on,
+    )
+    session.add(submission)
+    session.flush()
+    return _append_version(session, actor, submission, 1, campaign, upload)
+
+
+def revise_submission(
+    session: Session,
+    actor: Principal,
+    submission_id: UUID,
+    campaign: Campaign,
+    upload: Upload,
+) -> SubmissionVersion:
+    require_role(actor, Role.SUBMITTER)
+    _validate_upload(campaign, upload)
+    submission = _submission(session, actor, submission_id, lock=True)
+    previous = session.scalar(
+        select(func.max(SubmissionVersion.number)).where(
+            SubmissionVersion.submission_id == submission_id,
+        )
+    )
+    return _append_version(session, actor, submission, (previous or 0) + 1, campaign, upload)
+
+
+def assign_reviewer(
+    session: Session,
+    actor: Principal,
+    submission_id: UUID,
+    reviewer_id: UUID,
+) -> None:
+    require_role(actor, Role.REVIEWER)
+    submission = _submission(session, actor, submission_id, lock=True)
+    reviewer = session.get(Account, reviewer_id)
+    if reviewer is None or reviewer.role != Role.REVIEWER or not reviewer.active:
+        raise MissingRecord("Active reviewer not found.")
+    version_id = session.scalar(
+        select(SubmissionVersion.id)
+        .where(
+            SubmissionVersion.submission_id == submission.id,
+        )
+        .order_by(SubmissionVersion.number.desc())
+        .limit(1)
+    )
+    submission.reviewer_id = reviewer.id
+    audit(
+        session,
+        AuditAction.REVIEWER_ASSIGNED,
+        {
+            "submission_id": str(submission_id),
+            "reviewer_id": str(reviewer_id),
+        },
+        actor_id=actor.id,
+        version_id=version_id,
+    )
