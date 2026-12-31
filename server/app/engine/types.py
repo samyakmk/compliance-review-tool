@@ -14,6 +14,7 @@ from app.models import (
     Channel,
     Evidence,
     JsonObject,
+    MarketingClaim,
     OrganizationKind,
     PolicySnapshot,
     Severity,
@@ -49,7 +50,7 @@ class Catalog:
     category: Category
     name: str
     terms: dict[str, ApprovedTerm]
-    claims: dict[str, ApprovedCopy]
+    claims: dict[str, MarketingClaim]
     disclosures: dict[str, ApprovedCopy]
     policies: dict[str, PolicySnapshot]
 

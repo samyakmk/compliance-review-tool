@@ -1,6 +1,6 @@
 # ClearPath
 
-ClearPath helps financial marketing and compliance teams review marketing assets against approved claims, disclosures, and policy requirements. FastAPI accepts assets and runs seven evidence-backed checks in the background, with execution history stored in PostgreSQL. The submission portal, queue, and review workspace use persisted application data. The policy library is a static preview.
+ClearPath helps financial marketing and compliance teams review marketing assets against approved claims, disclosures, and policy requirements. FastAPI accepts assets and runs seven evidence-backed checks in the background, with execution history stored in PostgreSQL. The submission portal, queue, review workspace, and policy library use persisted application data.
 
 ## Local development
 
@@ -49,7 +49,7 @@ Open [ClearPath](http://127.0.0.1:5173/) and choose a preset profile. The browse
 4. Switch to **Reviewer**, open the latest version, and choose **Compare versions**. Review added and removed extracted copy, inspect originals side by side, and check resolved, persistent and new findings. Select any earlier version to see its decision, asset and attempts. Open **Audit trail** for the chronological record across versions.
 5. Record **Approve** on the latest version. Switch back to **Submitter** to confirm that version is approved. If you upload another revision, the approved version stays in history and the new version awaits review.
 
-The **Policy Administrator** profile opens the policy library preview. Reviewers can also consult it from their sidebar.
+The **Reviewer** profile can search the policy library and open a cited revision directly from a finding. The **Policy Administrator** profile can add products, edit terms, claims, and disclosures, publish policy revisions, and retire outdated policies. New submissions and reviewer-requested reruns capture the latest applicable revisions. Earlier attempts and automatic retries retain their original catalog.
 
 The picker is intended for the fictional local database and is available only on localhost. API integrations can still use bearer tokens issued with `npm run db:token -- <email>`. If the model is unavailable, the asset and submission are saved and the worker reports the failure.
 

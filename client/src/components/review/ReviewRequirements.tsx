@@ -1,4 +1,7 @@
+import { ArrowRight } from 'lucide-react'
+import { Link, useLocation } from 'react-router-dom'
 import type { Execution, PolicySnapshot, ProductSnapshot } from '../../api'
+import { catalogPath, claimStatus, formatTerm } from '../policies/catalog'
 import { fieldName } from './reviewDetails'
 
 export function ReviewRequirements({ execution }: { execution: Execution }) {
@@ -6,8 +9,8 @@ export function ReviewRequirements({ execution }: { execution: Execution }) {
   const policies = Object.entries(run.policies).sort(([a], [b]) => a.localeCompare(b))
   const productGroups = [
     { type: 'term', title: 'Approved terms', keys: Object.keys(product.terms) },
-    { type: 'claim', title: 'Approved claims', keys: Object.keys(product.claims) },
-    { type: 'disclosure', title: 'Approved disclosures', keys: Object.keys(product.disclosures) },
+    { type: 'claim', title: 'Marketing claims', keys: Object.keys(product.claims) },
+    { type: 'disclosure', title: 'Required disclosures', keys: Object.keys(product.disclosures) },
   ]
   return (
     <div className="space-y-5">
@@ -33,12 +36,13 @@ export function ReviewRequirements({ execution }: { execution: Execution }) {
 export function PolicyReference({ code, policy }: { code: string; policy?: PolicySnapshot }) {
   return (
     <details className="review-disclosure rounded-md border border-line">
-      <summary><span className="min-w-0 break-words"><span className="text-brand-800">{code}</span>{policy && ` · ${policy.title}`}</span></summary>
+      <summary><span className="min-w-0 break-words"><span className="text-brand-800">{code}</span>{policy && ` · ${policy.title} · Revision ${policy.revision}`}</span></summary>
       <div className="break-words border-t border-line px-3 py-3 text-sm leading-relaxed">
         {policy ? <>
           <p className="text-xs font-bold text-muted">{fieldName(policy.kind)} policy · Revision {policy.revision}</p>
           <p className="mt-1">{policy.requirement}</p>
           <p className="mt-2 text-xs text-muted">{policy.source}</p>
+          {policy.revision_id && <LibraryRevisionLink path={catalogPath('policies', policy.revision_id, undefined, true)} revision={policy.revision} />}
         </> : <p className="text-muted">Policy details are unavailable for this attempt.</p>}
       </div>
     </details>
@@ -50,9 +54,12 @@ export function ProductReference({ reference, product }: { reference: string; pr
   const term = type === 'term' && key ? product.terms[key] : undefined
   const copies = type === 'claim' ? product.claims : type === 'disclosure' ? product.disclosures : undefined
   const copy = key ? copies?.[key] : undefined
+  const label = type === 'claim' && key && product.claims[key]
+    ? claimStatus[product.claims[key].status ?? 'approved']
+    : type === 'disclosure' ? 'Required disclosure' : type === 'term' ? 'Approved term' : 'Product reference'
   return (
     <details className="review-disclosure rounded-md border border-line">
-      <summary><span className="min-w-0 break-words"><span className="text-brand-800">{key ? `Approved ${type}` : 'Product reference'}</span> · {fieldName(key ?? reference)}</span></summary>
+      <summary><span className="min-w-0 break-words"><span className="text-brand-800">{label}</span> · {fieldName(key ?? reference)} · Revision {product.revision}</span></summary>
       <div className="break-words border-t border-line px-3 py-3 text-sm leading-relaxed">
         <p className="text-xs font-bold text-muted">{product.name} · Revision {product.revision}</p>
         {term ? <p className="mt-1">{formatTerm(term)}</p> : copy ? (
@@ -61,15 +68,19 @@ export function ProductReference({ reference, product }: { reference: string; pr
             {copy.condition && <p className="mt-2 text-xs text-muted">{copy.condition}</p>}
           </>
         ) : <p className="mt-1 text-muted">This reference is unavailable in the captured revision.</p>}
+        {product.id && <LibraryRevisionLink path={catalogPath('products', product.id, reference, true)} revision={product.revision} />}
       </div>
     </details>
   )
 }
 
-function formatTerm({ value, unit }: ProductSnapshot['terms'][string]) {
-  if (typeof value === 'number' && unit === 'basis_points') return `${value / 100}%`
-  if (typeof value === 'number' && unit === 'USD') return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value)
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
-  if (typeof value === 'string') return value.replaceAll('_', ' ')
-  return `${Array.isArray(value) ? value.join(', ') : value} ${unit.replaceAll('_', ' ')}`
+function LibraryRevisionLink({ path, revision }: { path: string; revision: number }) {
+  const { pathname, search, state } = useLocation()
+  return (
+    <Link to={path} state={{ returnToReview: pathname + search, reviewState: state }}
+      className="mt-2 inline-flex items-center gap-1.5 text-xs font-extrabold text-brand-800 underline-offset-2 hover:underline">
+      Open revision {revision} in policy library
+      <ArrowRight size={13} aria-hidden="true" />
+    </Link>
+  )
 }

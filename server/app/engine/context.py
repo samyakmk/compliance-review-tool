@@ -83,7 +83,10 @@ source quote that explains any decision that it does not apply. Provide an expla
 any uncertainty.
 
 Identify misleading impressions, unsupported or absolute claims, missing qualifications,
-and overlooked numeric or descriptive product conflicts. Check the full asset for exact or
+and overlooked numeric or descriptive product conflicts. Claims with status "restricted"
+describe language subject to a restriction. Evaluate them against their condition and cite
+the claim reference when flagging a violation. Treat claims without a status as approved
+subject to their condition. Check the full asset for exact or
 substantively equivalent disclosures, link text, proximity, and legibility. Never count a
 correct number by itself as adequate disclosure. For missing text cite what triggers the
 requirement and explain what was searched. For placement issues quote both the triggering

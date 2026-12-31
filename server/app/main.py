@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import router
+from app.catalog_api import router as catalog_router
 from app.config import REPO_ROOT, load_settings
 from app.db import database_url, session_factory
 from app.engine.worker import run_worker
@@ -45,6 +46,7 @@ def create_app(client_dist: Path | None = None) -> FastAPI:
     )
 
     app.include_router(router)
+    app.include_router(catalog_router)
 
     @app.get("/api/health", tags=["system"])
     def health() -> dict[str, Literal["ok"]]:

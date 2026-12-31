@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 from enum import IntEnum, StrEnum
-from typing import NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -122,6 +122,10 @@ class ApprovedCopy(TypedDict):
     condition: str
 
 
+class MarketingClaim(ApprovedCopy):
+    status: NotRequired[Literal["approved", "restricted"]]
+
+
 class PolicySnapshot(TypedDict):
     revision: int
     revision_id: str
@@ -203,7 +207,7 @@ class ProductRevision(Record, Base):
     revision: Mapped[int]
     name: Mapped[str] = mapped_column(String(160))
     terms: Mapped[dict[str, ApprovedTerm]] = mapped_column(JSONB)
-    claims: Mapped[dict[str, ApprovedCopy]] = mapped_column(JSONB)
+    claims: Mapped[dict[str, MarketingClaim]] = mapped_column(JSONB)
     disclosures: Mapped[dict[str, ApprovedCopy]] = mapped_column(JSONB)
     published_by_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"))
 

@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, BookOpen, ClipboardList, FileCheck2, FileText, GitCompare, History, ListChecks, RefreshCw, ScanLine } from 'lucide-react'
 import { useReducer, useRef, useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import {
   api, ApiError, type Evidence, type Execution, type Run, type SubmissionDetail,
 } from '../api'
@@ -22,6 +22,7 @@ import { useResource } from '../useResource'
 export function ReviewWorkspace() {
   const { submissionId } = useParams()
   const location = useLocation()
+  const [params, setParams] = useSearchParams()
   const { profileId, account } = useSession()
   const reviewer = account?.role === 'reviewer'
   const returnTo = location.state?.returnTo
@@ -31,14 +32,12 @@ export function ReviewWorkspace() {
     profileId, validId ? `/api/submissions/${submissionId}/versions` : null, 3500,
   )
   const [data, ...earlier] = versions ?? []
-  const [selection, setSelection] = useState<{ submissionId: string; versionId: string }>()
   const [comparisonOpen, setComparisonOpen] = useState(false)
   const [auditOpen, setAuditOpen] = useState(false)
   const [auditRevision, refreshAudit] = useReducer((revision: number) => revision + 1, 0)
   const [uploadedTo, setUploadedTo] = useState<string>()
 
-  const selected = (selection && selection.submissionId === data?.id
-    ? earlier.find(({ version_id }) => version_id === selection.versionId) : undefined) ?? data
+  const selected = earlier.find(({ version_id }) => version_id === params.get('version')) ?? data
   const isLatest = selected?.version_id === data?.version_id
 
   function refreshAll() {
@@ -76,7 +75,13 @@ export function ReviewWorkspace() {
             <label className="field-label max-w-full sm:min-w-64">
               Submission version
               <select className="field" value={isLatest ? '' : selected.version_id}
-                onChange={(event) => setSelection({ submissionId: data.id, versionId: event.target.value })}>
+                onChange={(event) => {
+                  const next = new URLSearchParams(params)
+                  if (event.target.value) next.set('version', event.target.value)
+                  else next.delete('version')
+                  next.delete('attempt')
+                  setParams(next, { replace: true, state: location.state })
+                }}>
                 <option value="">Version {data.version_number} · Latest · {submissionStatus(data)}</option>
                 {earlier.map((item) => <option key={item.version_id} value={item.version_id}>
                   Version {item.version_number} · {submissionStatus(item)}
@@ -214,8 +219,9 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
   submission: SubmissionDetail; refresh: () => void; latestVersion: boolean
 }) {
   const { profileId } = useSession()
+  const { state } = useLocation()
+  const [params, setParams] = useSearchParams()
   const [view, setView] = useState<'findings' | 'history' | 'requirements'>('findings')
-  const [olderAttempt, setOlderAttempt] = useState('')
   const [stage, setStage] = useState<number | null>(null)
   const [evidence, setEvidence] = useState<Evidence>()
   const [rerunError, setRerunError] = useState<unknown>()
@@ -235,12 +241,22 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
   const latest = useResource<Execution>(profileId, runId ? `${base}/${runId}` : null, active ? 1750 : 0)
   const history = useResource<Run[]>(profileId, runId ? base : null, 3500)
   const previous = history.data?.filter((run) => run.id !== runId) ?? []
-  const historical = Boolean(olderAttempt && olderAttempt !== runId)
+  const requestedAttempt = params.get('attempt')
+  const olderAttempt = previous.find(({ id }) => id === requestedAttempt)?.id ?? ''
+  const historical = Boolean(olderAttempt)
   const selectedRunId = historical ? olderAttempt : runId
   const older = useResource<Execution>(profileId, historical ? `${base}/${olderAttempt}` : null)
   const selection = historical ? older : latest
   const analysis = selection.data
   const transcript = analysis?.steps.find(({ position }) => position === 1)?.evidence
+
+  function selectAttempt(id: string) {
+    const next = new URLSearchParams(params)
+    if (id) next.set('attempt', id)
+    else next.delete('attempt')
+    setParams(next, { replace: true, state })
+    setStage(null)
+  }
 
   function locate(item: Evidence, trigger: HTMLButtonElement) {
     evidenceTrigger.current = trigger
@@ -265,6 +281,7 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
   async function rerun() {
     if (!profileId || rerunInFlight.current || active) return
     rerunInFlight.current = true
+    if (olderAttempt) selectAttempt('')
     rerunKey.current ??= crypto.randomUUID()
     setRerunError(undefined)
     setRerunning(true)
@@ -275,7 +292,6 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
       })
       rerunKey.current = undefined
       setQueued(true)
-      setOlderAttempt('')
       setStage(null)
       history.refresh()
     } catch (error) {
@@ -317,7 +333,7 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
               <label className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold">
                 Review attempt
                 <select className="min-w-0 rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-bold text-muted"
-                  value={historical ? olderAttempt : ''} onChange={(event) => { setOlderAttempt(event.target.value); setStage(null) }}>
+                  value={olderAttempt} onChange={(event) => selectAttempt(event.target.value)}>
                   <option value="">Latest attempt</option>
                   {previous.map((run) => <option key={run.id} value={run.id}>Attempt {run.attempt} · {runLabels[run.status]}</option>)}
                 </select>

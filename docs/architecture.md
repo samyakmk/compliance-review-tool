@@ -2,9 +2,9 @@
 
 ## Application and data layer
 
-React and TypeScript render a demo profile picker and four work screens. The submission portal, review queue, and review workspace read persisted PostgreSQL records. The policy library remains a static preview. Vite proxies relative `/api` requests to FastAPI in development. After the build, FastAPI serves the client and API on one origin, including direct entry to each screen. `GET /api/health` checks that the API process is responding.
+React and TypeScript render a demo profile picker and four work screens. The submission portal, review queue, review workspace, and policy library read persisted PostgreSQL records. Vite proxies relative `/api` requests to FastAPI in development. After the build, FastAPI serves the client and API on one origin, including direct entry to each screen. `GET /api/health` checks that the API process is responding.
 
-FastAPI accepts authenticated uploads, queues automated reviews, and exposes version-scoped progress and execution history. The API and review worker run in the same FastAPI process in development and production. In local demo mode, the standalone profile picker opens role-specific tools. Reviewers can inspect the original asset, findings, captured requirements, and seven-stage execution history together, and can consult the read-only policy library. Submitters can track progress, read feedback on each version, and upload a revised asset from their organization’s submission status link. FastAPI resolves the selected account and applies the same service-level authorization as for bearer callers. See the [review API contracts](review-api.md).
+FastAPI accepts authenticated uploads, queues automated reviews, and exposes version-scoped progress and execution history. The API and review worker run in the same FastAPI process in development and production. In local demo mode, the standalone profile picker opens role-specific tools. Reviewers can inspect the original asset, findings, captured requirements, and seven-stage execution history together. Findings link to the exact product and policy revisions in the read-only library. Policy administrators use the same library to publish new revisions and retire policies. Submitters can track progress, read feedback on each version, and upload a revised asset from their organization’s submission status link. FastAPI resolves the selected account and applies the same service-level authorization as for bearer callers. See the [review API contracts](review-api.md).
 
 | Directory | Responsibility |
 | --- | --- |
@@ -30,7 +30,7 @@ FastAPI accepts authenticated uploads, queues automated reviews, and exposes ver
 | Marketing asset | Content submitted by an internal marketing team or affiliate partner |
 | Submission | Review request with campaign, product, channel, submitter, ownership, and deadline |
 | Asset version | Immutable asset content and campaign context captured for a submission or revision |
-| Product revision | Published set of approved terms, claims, and required disclosures |
+| Product revision | Published set of approved terms, approved and restricted claims, and required disclosures |
 | Policy revision | Published internal or regulatory rule with category, channel, and organization scope |
 | Review run | One execution of automated checks for a specific asset version |
 | Review step | One check with recorded inputs, results, status, and evidence |

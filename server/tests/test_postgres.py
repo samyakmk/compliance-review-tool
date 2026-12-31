@@ -1,6 +1,7 @@
 """Integration tests against an isolated PostgreSQL schema per test."""
 
 import asyncio
+import json
 import os
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -572,6 +573,142 @@ def _submission_form(factory: sessionmaker[Session]) -> tuple[dict[str, str], di
 
 def _bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.mark.anyio
+async def test_policy_library_publication_changes_future_review_inputs_and_findings(
+    postgres: tuple[sessionmaker[Session], Config],
+) -> None:
+    factory, _ = postgres
+    form, tokens = _submission_form(factory)
+    reviewer, admin, submitter = (_bearer(tokens[email]) for email in (REVIEWER, ADMIN, GROWTH))
+    library = "/api/policy-library"
+    model = ScriptedModel({"issues": [], "policy_assessments": [], "disclosure_assessments": []})
+    upload = {"file": ("offer.txt", b"Borrow up to $35,000.", "text/plain")}
+
+    transport = ASGITransport(app=create_app())
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        listing = await client.get(library, headers=reviewer)
+        assert listing.status_code == 200
+        assert listing.headers["cache-control"] == "private, no-store"
+        assert (await client.get(library, headers=admin)).json() == listing.json()
+        assert (await client.get(library, headers=submitter)).status_code == 403
+        assert (await client.get(library)).status_code == 401
+        loan = next(
+            item for item in listing.json()["products"] if item["product_id"] == form["product_id"]
+        )
+        assert loan["claims"]["guaranteed-approval"]["status"] == "restricted"
+        assert "status" not in loan["claims"]["borrow-up-to"]
+        policy = next(item for item in listing.json()["policies"] if item["code"] == "PL-01")
+        policy_url = f"{library}/policies/{policy['id']}"
+        product_url = f"{library}/products/{loan['id']}"
+        for path in (policy_url, product_url):
+            assert (await client.get(path, headers=submitter)).status_code == 403
+        missing = await client.get(f"{library}/policies/{uuid4()}", headers=reviewer)
+        assert missing.status_code == 404
+
+        product_update = {
+            key: loan[key] for key in ("code", "name", "category", "terms", "claims", "disclosures")
+        }
+        product_update["expected_revision"] = 1
+        product_update["terms"]["principal_max"]["value"] = 30_000
+        product_update["claims"]["borrow-up-to"]["text"] = "Borrow up to $30,000."
+        disclosure_text = "Eligibility and credit review apply."
+        product_update["disclosures"]["eligibility"]["text"] = disclosure_text
+        new_requirement = "Advertise up to $30,000. Use the current eligibility disclosure."
+        policy_update = {
+            "expected_revision": 1, "code": policy["code"], "kind": policy["kind"],
+            "title": policy["title"], "source": policy["source"], "category": policy["category"],
+            "requirement": new_requirement,
+        }
+        retirement = {"expected_revision": 1}
+        for headers in (reviewer, submitter):
+            for path, payload in (
+                ("products", product_update),
+                ("policies", policy_update),
+                ("policies/PL-01/retire", retirement),
+            ):
+                denied = await client.post(f"{library}/{path}", headers=headers, json=payload)
+                assert denied.status_code == 403
+        assert (await client.post(f"{library}/products", headers=admin, json={
+            **product_update, "terms": {"principal_max": {"value": 30_000.5, "unit": "USD"}},
+        })).status_code == 422
+
+        old = await client.post(
+            "/api/submissions", headers={**submitter, "Idempotency-Key": "catalog-original"},
+            data=form, files=upload,
+        )
+        assert old.status_code == 202
+        detail_path = f"/api/versions/{old.json()['version_id']}/reviews"
+
+        product_result = await client.post(
+            f"{library}/products", headers=admin, json=product_update,
+        )
+        assert product_result.status_code == 201, product_result.text
+        publications = await asyncio.gather(*(
+            client.post(f"{library}/policies", headers=admin, json=policy_update) for _ in range(2)
+        ))
+        assert sorted(result.status_code for result in publications) == [201, 409]
+        product_id = product_result.json()["id"]
+        policy_id = next(
+            result.json()["id"] for result in publications if result.status_code == 201
+        )
+
+        assert process_next_review(factory, model=model)
+        original_url = f"{detail_path}/{old.json()['run_id']}"
+        original = (await client.get(original_url, headers=reviewer)).json()
+        assert original["run"]["status"] == "succeeded" and original["findings"] == []
+        assert original["product"]["terms"]["principal_max"]["value"] == 35_000
+        assert original["run"]["policies"]["PL-01"]["revision_id"] == policy["id"]
+
+        rerun = await client.post(
+            detail_path, headers={**reviewer, "Idempotency-Key": "new-catalog"},
+        )
+        assert rerun.status_code == 202
+        assert process_next_review(factory, model=model)
+        rerun_url = f"{detail_path}/{rerun.json()['run_id']}"
+        reviewed = (await client.get(rerun_url, headers=reviewer)).json()
+        assert reviewed["run"]["status"] == "succeeded"
+        assert reviewed["product"]["id"] == product_id
+        assert reviewed["run"]["policies"]["PL-01"]["revision_id"] == policy_id
+        assert any("term:principal_max" in item["product_refs"] for item in reviewed["findings"])
+        context = model.requests[-1][0]
+        assert context["type"] == "input_text"
+        captured = json.loads(context["text"])["captured_catalog"]
+        assert captured["policies"]["PL-01"]["requirement"] == new_requirement
+        assert captured["claims"]["borrow-up-to"]["text"] == "Borrow up to $30,000."
+        assert captured["disclosures"]["eligibility"]["text"] == disclosure_text
+
+        assert (await client.post(
+            f"{library}/policies/PL-01/retire", headers=admin, json=retirement,
+        )).status_code == 409
+        retired = await client.post(
+            f"{library}/policies/PL-01/retire", headers=admin, json={"expected_revision": 2},
+        )
+        assert retired.status_code == 201
+        retired_id = retired.json()["id"]
+        history = (await client.get(policy_url, headers=reviewer)).json()
+        assert history["record"]["active"] is True
+        assert history["record"]["requirement"] == policy["requirement"]
+        assert [item["id"] for item in history["history"]] == [retired_id, policy_id, policy["id"]]
+        product_history = (await client.get(product_url, headers=reviewer)).json()
+        assert product_history["record"]["terms"]["principal_max"]["value"] == 35_000
+        assert [item["id"] for item in product_history["history"]] == [product_id, loan["id"]]
+        retired_snapshot = (await client.get(
+            f"{library}/policies/{retired_id}", headers=reviewer,
+        )).json()
+        assert retired_snapshot["record"]["active"] is False
+        assert retired_snapshot["record"]["requirement"] == new_requirement
+
+        after_retirement = await client.post(
+            detail_path, headers={**reviewer, "Idempotency-Key": "retired-catalog"},
+        )
+        assert after_retirement.status_code == 202
+        assert process_next_review(factory, model=model)
+        third_url = f"{detail_path}/{after_retirement.json()['run_id']}"
+        third = (await client.get(third_url, headers=reviewer)).json()
+        assert "PL-01" not in third["run"]["policies"]
+        assert (await client.get(original_url, headers=reviewer)).json() == original
 
 
 @pytest.mark.anyio

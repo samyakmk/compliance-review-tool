@@ -14,6 +14,7 @@ from app.models import (
     Disposition,
     Evidence,
     JsonObject,
+    MarketingClaim,
     OrganizationKind,
     Outcome,
     PolicySnapshot,
@@ -158,7 +159,7 @@ class ProductSnapshot(FromRecord):
     revision: int
     name: str
     terms: dict[str, ApprovedTerm]
-    claims: dict[str, ApprovedCopy]
+    claims: dict[str, MarketingClaim]
     disclosures: dict[str, ApprovedCopy]
 
 

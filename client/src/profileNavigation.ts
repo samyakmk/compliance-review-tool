@@ -20,7 +20,7 @@ export const profileNavigation = {
     name: 'Policy Administrator',
     path: '/policies',
     label: 'Policy library',
-    description: 'Browse example policies, approved claims, and product disclosures.',
+    description: 'Manage product guidance and publish compliance policy revisions.',
     icon: BookOpen,
   },
 }

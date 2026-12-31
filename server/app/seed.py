@@ -35,6 +35,11 @@ PRODUCTS = (
             "prepayment_penalty": {"value": 0, "unit": "USD"},
         },
         claims={
+            "guaranteed-approval": {
+                "text": "Guaranteed approval.",
+                "condition": "Do not use. Loans depend on eligibility and credit review.",
+                "status": "restricted",
+            },
             "borrow-up-to": {
                 "text": "Borrow up to $35,000.",
                 "condition": "Pair with the loan eligibility disclosure.",
@@ -76,6 +81,11 @@ PRODUCTS = (
             },
         },
         claims={
+            "universal-rewards": {
+                "text": "Earn cash back on every purchase, with no exceptions.",
+                "condition": "Do not use. Rewards apply only to eligible purchases.",
+                "status": "restricted",
+            },
             "cash-back": {
                 "text": "Earn 2% cash back on eligible purchases.",
                 "condition": "Include the rewards qualification and a link to the approved terms.",
@@ -111,6 +121,11 @@ PRODUCTS = (
             "eligible_purpose": {"value": "purchase of a primary residence", "unit": "purpose"},
         },
         claims={
+            "guaranteed-rate-lock": {
+                "text": "Prequalifying locks in your mortgage rate.",
+                "condition": "Do not use. Prequalification does not lock a rate.",
+                "status": "restricted",
+            },
             "estimate": {
                 "text": "Get an estimate of how much you may qualify to borrow.",
                 "condition": "Include the prequalification disclosure near the primary action.",

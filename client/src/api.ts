@@ -1,6 +1,8 @@
 export type Role = 'submitter' | 'reviewer' | 'policy_admin'
 export type OrganizationKind = 'internal_team' | 'affiliate'
 export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed'
+export type Category = 'personal_loan' | 'credit_card' | 'mortgage_prequalification'
+export type PolicyKind = 'regulatory' | 'internal'
 export type Channel = 'email' | 'paid_social' | 'landing_page' | 'print' | 'other'
 export type Severity = 'high' | 'medium' | 'low'
 export type Disposition = 'dismissed' | 'reinstated'
@@ -98,19 +100,35 @@ export type Evidence = { quote: string; locator: string; page?: number }
 export type PolicySnapshot = {
   title: string
   revision: number
-  kind: string
+  revision_id: string
+  kind: PolicyKind
   requirement: string
   source: string
 }
 
-type ApprovedCopy = { text: string; condition: string }
+export type ApprovedCopy = { text: string; condition: string }
+export type MarketingClaim = ApprovedCopy & { status?: 'approved' | 'restricted' }
+export type ApprovedTerm = { value: string | number | boolean | string[] | number[]; unit: string }
 export type ProductSnapshot = {
+  id: string
   name: string
   revision: number
-  terms: Record<string, { value: string | number | boolean | (string | number)[]; unit: string }>
-  claims: Record<string, ApprovedCopy>
+  terms: Record<string, ApprovedTerm>
+  claims: Record<string, MarketingClaim>
   disclosures: Record<string, ApprovedCopy>
 }
+
+export type CatalogRevision = { id: string; revision: number; created_at: string }
+export type CatalogProduct = ProductSnapshot & CatalogRevision & { code: string; category: Category }
+export type CatalogPolicy = Omit<PolicySnapshot, 'revision_id'> & CatalogRevision & {
+  code: string
+  category: Category | null
+  channel: Channel | null
+  organization_kind: OrganizationKind | null
+  active: boolean
+}
+export type PolicyCatalog = { products: CatalogProduct[]; policies: CatalogPolicy[] }
+export type CatalogHistory = { record: CatalogProduct | CatalogPolicy; history: CatalogRevision[] }
 
 type ReviewSummary = {
   assessment?: 'issues_found' | 'needs_human_review' | 'no_issues_detected'

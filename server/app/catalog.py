@@ -1,9 +1,10 @@
 """Catalog publication and point-in-time selection for reviews."""
 
 from dataclasses import dataclass
+from uuid import UUID
 
 from sqlalchemy import Select, func, or_, select, true
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session, aliased, load_only
 
 from app.auth import MissingRecord, Principal, StateConflict, require_role
 from app.data import audit
@@ -13,6 +14,7 @@ from app.models import (
     AuditAction,
     Category,
     Channel,
+    MarketingClaim,
     OrganizationKind,
     Policy,
     PolicyKind,
@@ -33,7 +35,7 @@ class ProductPublication:
     category: Category
     name: str
     terms: dict[str, ApprovedTerm]
-    claims: dict[str, ApprovedCopy]
+    claims: dict[str, MarketingClaim]
     disclosures: dict[str, ApprovedCopy]
 
 
@@ -100,11 +102,14 @@ def publish_product(
     session: Session,
     actor: Principal,
     publication: ProductPublication,
+    *,
+    expected_revision: int | None = None,
 ) -> ProductRevision:
     require_role(actor, Role.POLICY_ADMIN)
     session.execute(select(func.pg_advisory_xact_lock(CATALOG_LOCK)))
     product = session.scalar(select(Product).where(Product.code == publication.code))
     if product is None:
+        _check_revision(None, expected_revision)
         product = Product(code=publication.code, category=publication.category)
         session.add(product)
         session.flush()
@@ -116,6 +121,7 @@ def publish_product(
             ProductRevision.product_id == product.id,
         )
     )
+    _check_revision(previous, expected_revision)
     revision = ProductRevision(
         product_id=product.id,
         revision=(previous or 0) + 1,
@@ -144,11 +150,14 @@ def publish_policy(
     session: Session,
     actor: Principal,
     publication: PolicyPublication,
+    *,
+    expected_revision: int | None = None,
 ) -> PolicyRevision:
     require_role(actor, Role.POLICY_ADMIN)
     session.execute(select(func.pg_advisory_xact_lock(CATALOG_LOCK)))
     policy = session.scalar(select(Policy).where(Policy.code == publication.code))
     if policy is None:
+        _check_revision(None, expected_revision)
         policy = Policy(code=publication.code)
         session.add(policy)
         session.flush()
@@ -157,6 +166,7 @@ def publish_policy(
             PolicyRevision.policy_id == policy.id,
         )
     )
+    _check_revision(previous, expected_revision)
     revision = PolicyRevision(
         policy_id=policy.id,
         revision=(previous or 0) + 1,
@@ -183,6 +193,83 @@ def publish_policy(
         actor_id=actor.id,
     )
     return revision
+
+
+def _check_revision(previous: int | None, expected: int | None) -> None:
+    if expected is not None and expected != (previous or 0):
+        raise StateConflict("The catalog entry changed. Open its latest revision to continue.")
+
+
+def product_history(
+    session: Session, revision_id: UUID,
+) -> tuple[Product, ProductRevision, list[ProductRevision]]:
+    row = session.execute(
+        select(Product, ProductRevision)
+        .join(ProductRevision)
+        .where(ProductRevision.id == revision_id),
+    ).one_or_none()
+    if row is None:
+        raise MissingRecord("Product revision not found.")
+    product, revision = row
+    history = session.scalars(
+        select(ProductRevision)
+        .options(load_only(
+            ProductRevision.id, ProductRevision.revision, ProductRevision.created_at,
+        ))
+        .where(ProductRevision.product_id == product.id)
+        .order_by(ProductRevision.revision.desc()),
+    ).all()
+    return product, revision, list(history)
+
+
+def policy_history(
+    session: Session, revision_id: UUID,
+) -> tuple[Policy, PolicyRevision, list[PolicyRevision]]:
+    row = session.execute(
+        select(Policy, PolicyRevision)
+        .join(PolicyRevision)
+        .where(PolicyRevision.id == revision_id),
+    ).one_or_none()
+    if row is None:
+        raise MissingRecord("Policy revision not found.")
+    policy, revision = row
+    history = session.scalars(
+        select(PolicyRevision)
+        .options(load_only(PolicyRevision.id, PolicyRevision.revision, PolicyRevision.created_at))
+        .where(PolicyRevision.policy_id == policy.id)
+        .order_by(PolicyRevision.revision.desc()),
+    ).all()
+    return policy, revision, list(history)
+
+
+def retire_policy(
+    session: Session, actor: Principal, code: str, *, expected_revision: int,
+) -> PolicyRevision:
+    require_role(actor, Role.POLICY_ADMIN)
+    session.execute(select(func.pg_advisory_xact_lock(CATALOG_LOCK)))
+    previous = session.scalar(
+        select(PolicyRevision)
+        .join(Policy)
+        .where(Policy.code == code)
+        .order_by(PolicyRevision.revision.desc())
+        .limit(1),
+    )
+    if previous is None:
+        raise MissingRecord("Policy not found.")
+    _check_revision(previous.revision, expected_revision)
+    if not previous.active:
+        raise StateConflict("This policy is already retired.")
+    return publish_policy(session, actor, PolicyPublication(
+        code=code,
+        title=previous.title,
+        kind=previous.kind,
+        requirement=previous.requirement,
+        source=previous.source,
+        category=previous.category,
+        channel=previous.channel,
+        organization_kind=previous.organization_kind,
+        active=False,
+    ), expected_revision=expected_revision)
 
 
 def review_catalog(

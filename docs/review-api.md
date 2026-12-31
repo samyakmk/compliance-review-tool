@@ -9,6 +9,11 @@ Use an account-scoped `Authorization: Bearer <token>` header. Local operators is
 | Method and path | Access and response |
 | --- | --- |
 | `GET /api/products` | Authenticated accounts get current product options with `id`, `code`, `category`, and `name`. Use `id` in the submission form. |
+| `GET /api/policy-library` | Reviewers and policy administrators get the latest revision of every product and policy, including retired policies. |
+| `GET /api/policy-library/products/{revision_id}` and `GET /api/policy-library/policies/{revision_id}` | Reviewers and policy administrators get the exact revision as `record` and a newest-first `history` of revision IDs, numbers, and publication timestamps for its code. |
+| `POST /api/policy-library/products` | Policy administrators publish a product revision. Returns `201`. |
+| `POST /api/policy-library/policies` | Policy administrators publish an active policy revision. Returns `201`. |
+| `POST /api/policy-library/policies/{code}/retire` | Policy administrators publish an inactive revision of the current policy. Returns `201`. |
 | `GET /api/submissions` | Reviewers get the queue with the latest version, attempt, finding severity, progress, decision, and ownership for each submission. |
 | `GET /api/submissions/{submission_id}` | Reviewers and the owning submitter organization get the latest version, campaign context, asset metadata, progress, and decision. Finding severity and count are withheld from submitters. |
 | `GET /api/submissions/{submission_id}/versions` | Reviewers and the owning submitter organization get all version snapshots, newest first, with each version’s asset metadata, latest run and latest decision. Finding severity and count are withheld from submitters. |
@@ -22,6 +27,13 @@ Use an account-scoped `Authorization: Bearer <token>` header. Local operators is
 | `GET /api/versions/{version_id}/reviews/{run_id}/progress` | Owning submitter organization and reviewers get the run state, `total_steps`, and ordered stage states. Stages appear when they start. Error text is restricted to reviewers. |
 | `GET /api/versions/{version_id}/reviews/{run_id}` | Reviewers get the run, captured product and policies, ordered stages, findings, and finding overrides. |
 | `POST /api/versions/{version_id}/reviews` | Reviewer queues a fresh attempt against the current catalog. Takes no body. Returns `202`. |
+
+## Policy library publication
+
+- Product publication sends `code`, `category`, `name`, and the complete `terms`, `claims`, and `disclosures` maps keyed by reference. Each term has a `unit` and a `value` that can be text, an integer, a boolean, or a list of strings or integers. Each claim and disclosure has `text` and `condition`. A claim can include `status: "restricted"` to identify copy governed by the restriction in its condition. Claims without a status are approved subject to their conditions.
+- Policy publication sends `code`, `title`, `kind` (`regulatory` or `internal`), `requirement`, and `source`. Optional `category`, `channel`, and `organization_kind` narrow applicability. The policy retirement body carries only `expected_revision`. Retirement copies the current requirement and scope into an inactive revision. Publishing a new active revision restores the code for future reviews.
+- Every write requires `expected_revision`. Send `0` for a new code and the currently viewed revision number when editing or retiring. A newer publication results in `409`. Publication responses include the new revision's `id`, `revision`, and `created_at`. Codes identify a record across revisions and product categories are fixed.
+- Catalog permissions apply to both bearer and demo profile authentication. Submitters retain access to the separate product options endpoint. Each newly queued attempt captures the current product revision and applicable active policies. Automatic retries retain the original snapshot.
 
 ## Upload and replay
 
