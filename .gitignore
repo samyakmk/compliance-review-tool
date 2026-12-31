@@ -1,0 +1,39 @@
+# Environment variables and local secrets
+.env
+.env.*
+!.env.example
+!.env.template
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.coverage
+.coverage.*
+htmlcov/
+
+# React and npm
+node_modules/
+dist/
+build/
+.vite/
+.npm/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+
+# Local runtime data and logs
+.local/
+*.log
+
+# Editor and operating system files
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
