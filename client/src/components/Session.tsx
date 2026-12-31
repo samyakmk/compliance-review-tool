@@ -1,46 +1,46 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
-import type { Account } from '../api'
+import type { Account, Credential } from '../api'
 import { useResource } from '../useResource'
 
 const storageKey = 'clearpath.demo-profile'
 
-function savedProfile() {
+function savedCredential(): Credential | null {
   try {
-    return typeof window === 'undefined' ? null : sessionStorage.getItem(storageKey)
+    const demoProfile = typeof window === 'undefined' ? null : sessionStorage.getItem(storageKey)
+    return demoProfile ? { demoProfile } : null
   } catch {
     return null
   }
 }
 
 const SessionContext = createContext<{
-  profileId: string | null
+  credential: Credential | null
   account?: Account
   error?: unknown
-  setProfile: (id: string | null) => void
-}>({ profileId: null, setProfile: () => {} })
+  setCredential: (credential: Credential | null) => void
+}>({ credential: null, setCredential: () => {} })
 
 export function useSession() {
   return useContext(SessionContext)
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [profileId, setProfileId] = useState(savedProfile)
-  const { data: account, error, refresh } = useResource<Account>(profileId, profileId ? '/api/auth/me' : null)
+  const [credential, updateCredential] = useState(savedCredential)
+  const { data: account, error } = useResource<Account>(credential, credential ? '/api/auth/me' : null)
 
-  function setProfile(id: string | null) {
+  function setCredential(next: Credential | null) {
     try {
       sessionStorage.removeItem('clearpath.account-token')
-      if (id) sessionStorage.setItem(storageKey, id)
+      if (next && 'demoProfile' in next) sessionStorage.setItem(storageKey, next.demoProfile)
       else sessionStorage.removeItem(storageKey)
     } catch {
       // Keep profile selection usable when browser storage is unavailable.
     }
-    if (id && id === profileId) refresh()
-    setProfileId(id)
+    updateCredential(next)
   }
 
   return (
-    <SessionContext.Provider value={{ profileId, account, error, setProfile }}>
+    <SessionContext.Provider value={{ credential, account, error, setCredential }}>
       {children}
     </SessionContext.Provider>
   )

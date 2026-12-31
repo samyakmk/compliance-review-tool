@@ -35,6 +35,8 @@ export function evidencePage(evidence: Evidence) {
 
 export function fieldName(key: string) {
   const label = key.replace(/[_-]+/g, ' ')
+    .replace(/\b(?:apr|pdf|url|id)\b/g, (word) => word.toUpperCase())
+    .replace(/\bsha256\b/g, 'SHA-256')
   return label.charAt(0).toUpperCase() + label.slice(1)
 }
 

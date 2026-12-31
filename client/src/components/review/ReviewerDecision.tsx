@@ -25,10 +25,11 @@ export function DecisionRecord({ submission }: { submission: SubmissionDetail })
   )
 }
 
-export function ReviewerDecision({ submission, runId, attempt, refresh, canDecide }: {
-  submission: SubmissionDetail; runId: string | null; attempt?: number; refresh: () => void; canDecide: boolean
+export function ReviewerDecision({ submission, runId, attempt, refresh, canDecide, waitingForAttempt }: {
+  submission: SubmissionDetail; runId: string | null; attempt?: number; refresh: () => void
+  canDecide: boolean; waitingForAttempt: boolean
 }) {
-  const { profileId } = useSession()
+  const { credential } = useSession()
   const [outcome, setOutcome] = useState<Outcome | ''>('')
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
@@ -46,7 +47,7 @@ export function ReviewerDecision({ submission, runId, attempt, refresh, canDecid
 
   async function decide(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!profileId || inFlight.current || !canDecide || stale || !outcome || !reason.trim()) return
+    if (!credential || inFlight.current || !canDecide || waitingForAttempt || stale || !outcome || !reason.trim()) return
     const body = JSON.stringify({
       outcome, reason: reason.trim(), run_id: runId,
       expected_decision_id: expectedDecision ?? submission.decision_id,
@@ -57,7 +58,7 @@ export function ReviewerDecision({ submission, runId, attempt, refresh, canDecid
     setSaved(false)
     setError(undefined)
     try {
-      await api(profileId, `/api/versions/${submission.version_id}/decisions`, {
+      await api(credential, `/api/versions/${submission.version_id}/decisions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': request.current.key },
         body,
@@ -120,8 +121,9 @@ export function ReviewerDecision({ submission, runId, attempt, refresh, canDecid
             }}>Use latest decision</button>
           </div>}
           {error !== undefined && <RequestError error={error} />}
+          {waitingForAttempt && <p role="status" className="text-sm text-muted">Load the linked attempt or select another attempt to record a decision.</p>}
           <div className="flex flex-wrap items-center gap-3">
-            <button type="submit" className="button button-primary" disabled={saving || stale || !outcome || !reason.trim()}>
+            <button type="submit" className="button button-primary" disabled={saving || waitingForAttempt || stale || !outcome || !reason.trim()}>
               {saving ? 'Saving…' : 'Record decision'}
             </button>
             {saved && <p className="text-sm font-bold text-brand-800" role="status">Decision recorded.</p>}

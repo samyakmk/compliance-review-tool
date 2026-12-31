@@ -22,8 +22,8 @@ export function SubmissionPortal() {
 }
 
 function MySubmissions() {
-  const { profileId, account } = useSession()
-  const { data, error, refresh } = useResource<Submission[]>(profileId, '/api/my/submissions', 5000)
+  const { credential, account } = useSession()
+  const { data, error, refresh } = useResource<Submission[]>(credential, '/api/my/submissions', 5000)
 
   return (
     <section id="my-submissions" className="panel mt-5 scroll-mt-5">
@@ -57,8 +57,8 @@ function MySubmissions() {
 }
 
 function SubmissionForm() {
-  const { profileId, account } = useSession()
-  const products = useResource<Product[]>(profileId, '/api/products')
+  const { credential, account } = useSession()
+  const products = useResource<Product[]>(credential, '/api/products')
   const [uploadError, setUploadError] = useState<unknown>()
   const [uploading, setUploading] = useState(false)
   const [receipt, setReceipt] = useState<{ accepted: ReviewAccepted; title: string }>()
@@ -67,7 +67,7 @@ function SubmissionForm() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!profileId || inFlight.current) return
+    if (!credential || inFlight.current) return
     const form = new FormData(event.currentTarget)
     const title = String(form.get('title') ?? '').trim()
     const purpose = String(form.get('purpose') ?? '').trim()
@@ -85,7 +85,7 @@ function SubmissionForm() {
     setUploadError(undefined)
     try {
       prepareAsset(form)
-      const accepted = await api<ReviewAccepted>(profileId, '/api/submissions', {
+      const accepted = await api<ReviewAccepted>(credential, '/api/submissions', {
         method: 'POST',
         body: form,
         headers: { 'Idempotency-Key': pendingKey.current },
@@ -177,14 +177,14 @@ function SubmissionForm() {
 function SubmissionReceipt({ accepted, title, reset }: {
   accepted: ReviewAccepted; title: string; reset: () => void
 }) {
-  const { profileId } = useSession()
-  const attempts = useResource<Run[]>(profileId, `/api/versions/${accepted.version_id}/reviews`, 3500)
+  const { credential } = useSession()
+  const attempts = useResource<Run[]>(credential, `/api/versions/${accepted.version_id}/reviews`, 3500)
   const runId = attempts.data?.[0]?.id
   const path = runId && runId !== accepted.run_id
     ? `/api/versions/${accepted.version_id}/reviews/${runId}/progress`
     : accepted.progress_url
   const activeStatus = attempts.data?.[0]?.status ?? accepted.run_status
-  const progress = useResource<Progress>(profileId, path, activeStatus === 'queued' || activeStatus === 'running' ? 1750 : 0)
+  const progress = useResource<Progress>(credential, path, activeStatus === 'queued' || activeStatus === 'running' ? 1750 : 0)
   const status = progress.data?.run.status ?? activeStatus
 
   return (

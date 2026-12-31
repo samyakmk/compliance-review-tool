@@ -42,6 +42,7 @@ class SubmissionSummary(BaseModel):
     product_name: str
     organization_name: str
     organization_kind: OrganizationKind
+    reviewer_id: UUID | None = None
     reviewer_name: str | None
     due_on: date | None
     version_id: UUID
@@ -103,6 +104,11 @@ class DecisionInput(BaseModel):
     reason: str = Field(min_length=1, max_length=4000, pattern=r"^[^\x00]*$")
     run_id: UUID | None = None
     expected_decision_id: UUID | None = None
+
+
+class ReviewerAssignmentInput(BaseModel):
+    reviewer_id: UUID
+    expected_reviewer_id: UUID | None
 
 
 class OverrideInput(BaseModel):

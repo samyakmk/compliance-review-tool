@@ -8,13 +8,13 @@ import { AssetPreview } from './AssetPreview'
 import { compareCopy, compareFindings } from './compareVersions'
 
 function useComparisonExecution(version: SubmissionDetail, revision: number) {
-  const { profileId } = useSession()
+  const { credential } = useSession()
   const path = `/api/versions/${version.version_id}/reviews`
-  const history = useResource<Run[]>(profileId, path, 3500)
+  const history = useResource<Run[]>(credential, path, 3500)
   const latest = history.data?.[0]
   const run = history.data?.find(({ status }) => status === 'succeeded') ?? latest
   const running = run?.status === 'queued' || run?.status === 'running'
-  const execution = useResource<Execution>(profileId, run ? `${path}/${run.id}` : null, running ? 1750 : 0, revision)
+  const execution = useResource<Execution>(credential, run ? `${path}/${run.id}` : null, running ? 1750 : 0, revision)
   return {
     ...execution,
     latest,

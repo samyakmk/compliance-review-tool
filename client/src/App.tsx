@@ -26,14 +26,14 @@ export function App() {
 }
 
 function ToolLayout() {
-  const { account, error, profileId, setProfile } = useSession()
+  const { account, error, credential, setCredential } = useSession()
   const { pathname, search, hash } = useLocation()
   const review = useMatch('/reviews/:submissionId')
   const navigate = useNavigate()
 
   if (!account) {
-    if (profileId && !error) {
-      return <main className="grid min-h-svh place-items-center p-6"><p className="text-sm text-muted" role="status">Opening your demo profile…</p></main>
+    if (credential && !error) {
+      return <main className="grid min-h-svh place-items-center p-6"><p className="text-sm text-muted" role="status">Opening your workspace…</p></main>
     }
     return <Navigate to="/" replace state={{ returnTo: pathname + search + hash }} />
   }
@@ -49,7 +49,7 @@ function ToolLayout() {
   ]
 
   function logout() {
-    setProfile(null)
+    setCredential(null)
     navigate('/', { replace: true })
   }
 

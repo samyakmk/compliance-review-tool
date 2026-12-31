@@ -41,8 +41,8 @@ export function ReviewQueue() {
 }
 
 function Queue() {
-  const { profileId } = useSession()
-  const { data, error, refresh } = useResource<Submission[]>(profileId, '/api/submissions', 5000)
+  const { credential } = useSession()
+  const { data, error, refresh } = useResource<Submission[]>(credential, '/api/submissions', 5000)
   const [params, setParams] = useSearchParams()
   const query = params.get('q') ?? ''
   const status = params.get('status') ?? ''

@@ -45,7 +45,13 @@ Open [ClearPath](http://127.0.0.1:5173/) and choose a preset profile. Submitters
 
 The [demo walkthrough](docs/demo-walkthrough.md) includes upload-ready assets, a live submission-to-approval script, examples for the offline path, and the definitions behind the throughput report.
 
-The picker is intended for the fictional local database and is available only on localhost. API integrations can still use bearer tokens issued with `npm run db:token -- <email>`. If the model is unavailable, the asset and submission are saved and the worker reports the failure.
+The picker is intended for the fictional local database and is available only on localhost. If the model is unavailable, the asset and submission are saved and the worker reports the failure.
+
+## Production serving
+
+Set `CLEARPATH_DEMO_MODE=0`, configure a persistent PostgreSQL database and the server's OpenAI key, and run `npm run db -- upgrade head`. Build with `npm run build` and serve the client and worker together with `npm start`. The server listens on loopback port 8000 by default. Pass `--host` and `--port` after `npm start --` when the deployment requires a different bind address. Use an HTTPS origin for browser and API access.
+
+Operators issue an active account's bearer token with `npm run db:token -- <email>`. Enter the token on the browser sign-in screen or use it in the API Authorization header. Browser sign-in keeps the token in memory for the current page session. Reloading the page or logging out requires a new sign-in.
 
 Set `CLEARPATH_TEST_DATABASE_URL` to a PostgreSQL test database where your role can create schemas. Each integration test creates and drops its own disposable schema and runs the migrations in it. Both `npm run db:test` and `npm run check` include these tests when the variable is set. The health endpoint and unit tests work without PostgreSQL or OpenAI credentials.
 

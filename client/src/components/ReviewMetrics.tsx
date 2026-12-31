@@ -64,9 +64,9 @@ function Cohort({ title, data, demo = false }: { title: string; data: Throughput
 
 export function ReviewMetrics() {
   const [open, setOpen] = useState(false)
-  const { profileId } = useSession()
+  const { credential } = useSession()
   const { data, error, refresh } = useResource<Metrics>(
-    profileId, open ? '/api/reviews/metrics' : null, 15000,
+    credential, open ? '/api/reviews/metrics' : null, 15000,
   )
   const screened = data ? data.recorded.screened_versions + data.demo.screened_versions : 0
   const estimatedMinutes = data ? data.manual_minutes_per_version * screened : 0

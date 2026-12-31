@@ -1,4 +1,5 @@
 export type Role = 'submitter' | 'reviewer' | 'policy_admin'
+export type Credential = { demoProfile: string } | { bearerToken: string }
 export type OrganizationKind = 'internal_team' | 'affiliate'
 export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed'
 export type Category = 'personal_loan' | 'credit_card' | 'mortgage_prequalification'
@@ -34,6 +35,7 @@ export type Submission = {
   product_name: string
   organization_name: string
   organization_kind: OrganizationKind
+  reviewer_id: string | null
   reviewer_name: string | null
   due_on: string | null
   version_id: string
@@ -226,9 +228,10 @@ export class ApiError extends Error {
   }
 }
 
-async function request(profileId: string | null, path: string, init: RequestInit = {}) {
+async function request(credential: Credential | null, path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers)
-  if (profileId) headers.set('X-ClearPath-Demo-Profile', profileId)
+  if (credential && 'demoProfile' in credential) headers.set('X-ClearPath-Demo-Profile', credential.demoProfile)
+  if (credential && 'bearerToken' in credential) headers.set('Authorization', `Bearer ${credential.bearerToken}`)
   const response = await fetch(path, { ...init, headers })
   if (!response.ok) {
     const body: { detail?: string | { loc?: string[]; msg: string }[] } | undefined =
@@ -244,12 +247,12 @@ async function request(profileId: string | null, path: string, init: RequestInit
   return response
 }
 
-export async function api<T>(profileId: string | null, path: string, init?: RequestInit): Promise<T> {
-  return (await request(profileId, path, init)).json()
+export async function api<T>(credential: Credential | null, path: string, init?: RequestInit): Promise<T> {
+  return (await request(credential, path, init)).json()
 }
 
-export async function getAsset(profileId: string, versionId: string, signal: AbortSignal) {
-  return (await request(profileId, `/api/versions/${versionId}/asset`, { signal })).blob()
+export async function getAsset(credential: Credential, versionId: string, signal: AbortSignal) {
+  return (await request(credential, `/api/versions/${versionId}/asset`, { signal })).blob()
 }
 
 export function errorMessage(error: unknown) {

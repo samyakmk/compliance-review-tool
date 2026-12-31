@@ -23,6 +23,7 @@ from fastapi import (
 from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, TypeAdapter, ValidationError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.types import Message
 
@@ -36,6 +37,7 @@ from app.api_types import (
     ProductOption,
     Progress,
     ReviewAccepted,
+    ReviewerAssignmentInput,
     ReviewMetrics,
     RunState,
     SubmissionDetail,
@@ -50,7 +52,7 @@ from app.auth import (
     require_role,
 )
 from app.catalog import current_products
-from app.data import Campaign, Upload, get_version, read_asset, submission_overview
+from app.data import Campaign, Upload, assign_reviewer, get_version, read_asset, submission_overview
 from app.db import get_session
 from app.demo_profiles import (
     DEMO_PROFILES,
@@ -65,6 +67,7 @@ from app.engine.worker import queue_revision, queue_submission
 from app.metrics import review_metrics
 from app.models import (
     MAX_ASSET_BYTES,
+    Account,
     Channel,
     Decision,
     FindingOverride,
@@ -324,6 +327,41 @@ def audit_history(
             )
             for event, version_id, number, name in submission_audit(session, actor, submission_id)
         ]
+
+
+class ReviewerOption(BaseModel):
+    id: UUID
+    display_name: str
+
+
+@router.get("/reviewers", tags=["submissions"])
+def reviewers(actor: Actor, session: DatabaseSession, response: Response) -> list[ReviewerOption]:
+    response.headers["Cache-Control"] = "private, no-store"
+    with review_errors():
+        require_role(actor, Role.REVIEWER)
+        accounts = session.scalars(
+            select(Account).where(Account.role == Role.REVIEWER, Account.active.is_(True))
+            .order_by(Account.display_name, Account.id)
+        )
+        return [
+            ReviewerOption(id=account.id, display_name=account.display_name) for account in accounts
+        ]
+
+
+@router.put("/submissions/{submission_id}/reviewer", tags=["submissions"])
+def set_reviewer(
+    submission_id: UUID, assignment: ReviewerAssignmentInput, actor: Actor,
+    session: DatabaseSession, response: Response,
+) -> SubmissionDetail:
+    response.headers["Cache-Control"] = "private, no-store"
+    with review_errors():
+        assign_reviewer(
+            session, actor, submission_id, assignment.reviewer_id,
+            expected_reviewer_id=assignment.expected_reviewer_id,
+        )
+        result = submission_versions(session, actor, submission_id)[0]
+        session.commit()
+        return result
 
 
 @router.post("/versions/{version_id}/decisions", status_code=201, tags=["reviews"])

@@ -1,31 +1,67 @@
 import { ArrowRight } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ApiError, type DemoProfile } from '../api'
+import { api, ApiError, type Account, type DemoProfile } from '../api'
 import { RequestError } from '../components/RequestError'
 import { useSession } from '../components/Session'
 import { profileDestination, profileNavigation } from '../profileNavigation'
 import { useResource } from '../useResource'
 
 export function DemoHome() {
-  const { setProfile, error: profileError } = useSession()
+  const { setCredential, error: profileError } = useSession()
   const { data, error, refresh } = useResource<DemoProfile[]>(null, '/api/auth/demo-profiles')
   const navigate = useNavigate()
   const { state } = useLocation()
+  const [signInError, setSignInError] = useState<unknown>()
+  const [signingIn, setSigningIn] = useState(false)
+  const demoUnavailable = error instanceof ApiError && error.status === 404
 
   function openProfile(profile: DemoProfile) {
-    setProfile(profile.id)
+    setCredential({ demoProfile: profile.id })
     navigate(profileDestination(profile.role, state?.returnTo))
+  }
+
+  async function signIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (signingIn || !window.isSecureContext) return
+    const form = event.currentTarget
+    const bearerToken = String(new FormData(form).get('token') ?? '').trim()
+    const credential = { bearerToken }
+    setSigningIn(true)
+    setSignInError(undefined)
+    try {
+      const account = await api<Account>(credential, '/api/auth/me')
+      form.reset()
+      setCredential(credential)
+      navigate(profileDestination(account.role, state?.returnTo), { replace: true })
+    } catch (error) {
+      setSignInError(error)
+    } finally {
+      setSigningIn(false)
+    }
   }
 
   return (
     <main className="grid min-h-svh place-items-center px-5 py-12 sm:px-8">
       <section className="w-full max-w-5xl" aria-labelledby="profile-heading">
         <h1 id="profile-heading" className="mx-auto mb-8 text-center text-[clamp(2rem,5.5vw,3.5rem)] font-extrabold leading-tight tracking-[-0.055em] sm:mb-10">
-          Choose a demo profile
+          {demoUnavailable ? 'Sign in to ClearPath' : 'Choose a demo profile'}
         </h1>
-        {profileError !== undefined && <p className="mb-4 text-center text-sm text-rose-800" role="status">Could not open the selected profile. Choose a profile to try again.</p>}
-        {error instanceof ApiError && error.status === 404
-          ? <p className="panel p-5 text-center text-sm text-muted">Demo profiles are available on a ClearPath instance configured for local demos.</p>
+        {profileError !== undefined && !demoUnavailable && <p className="mb-4 text-center text-sm text-rose-800" role="status">Could not open the selected profile. Choose a profile to try again.</p>}
+        {demoUnavailable ? (
+          <form className="panel mx-auto max-w-md space-y-4 p-5 sm:p-7" onSubmit={(event) => void signIn(event)}>
+            <p className="text-sm text-muted">Use the account token issued by your ClearPath administrator.</p>
+            {!window.isSecureContext && <p className="text-sm text-rose-800" role="status">Open ClearPath over HTTPS to sign in.</p>}
+            <label className="field-label">Account token
+              <input className="field" name="token" type="password" autoComplete="off"
+                autoCapitalize="none" spellCheck={false} required disabled={signingIn || !window.isSecureContext} />
+            </label>
+            {signInError !== undefined && <RequestError error={signInError} />}
+            <button type="submit" className="button button-primary" disabled={signingIn || !window.isSecureContext}>
+              {signingIn ? 'Signing in…' : 'Sign in'}
+            </button>
+          </form>
+        )
           : error !== undefined ? <RequestError error={error} retry={refresh} />
           : !data ? <p className="text-center text-sm text-muted" role="status">Loading demo profiles…</p>
           : data.length === 0 ? <p className="panel p-5 text-center text-sm text-muted">No demo profiles are available. Load the example accounts to get started.</p>
@@ -36,19 +72,19 @@ export function DemoHome() {
                 const detailsId = `profile-details-${profile.id}`
                 return (
                   <button key={profile.id} type="button" onClick={() => openProfile(profile)}
-                    className="panel group flex min-w-0 flex-col items-center rounded-2xl p-5 text-center transition-colors hover:border-brand-700 sm:p-7"
+                    className="panel group grid min-w-0 grid-cols-[2.625rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1.5 rounded-2xl p-4 text-left transition-colors hover:border-brand-700 md:flex md:flex-col md:items-center md:gap-0 md:p-7 md:text-center"
                     aria-label={`Use ${name} profile`} aria-describedby={detailsId}>
-                    <span className="mb-4 grid size-14 shrink-0 place-items-center rounded-2xl bg-brand-50 text-brand-800 transition-colors group-hover:bg-brand-100">
+                    <span className="row-span-3 grid size-[2.625rem] shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-800 transition-colors group-hover:bg-brand-100 md:mb-4 md:size-14 md:rounded-2xl">
                       <Icon size={25} strokeWidth={1.8} aria-hidden="true" />
                     </span>
                     <span className="text-xl font-extrabold leading-tight tracking-tight">{name}</span>
                     <span id={detailsId}>
-                      <span className="mt-2 block text-xs font-bold text-muted">
+                      <span className="block text-xs font-bold text-muted md:mt-2">
                         {profile.display_name}{profile.organization_name && ` · ${profile.organization_name}`}
                       </span>
-                      <span className="mt-3 block text-sm leading-6 text-muted">{description}</span>
+                      <span className="mt-2 block text-sm leading-5 text-muted md:mt-3 md:leading-6">{description}</span>
                     </span>
-                    <span className="mt-auto inline-flex items-center gap-2 pt-5 text-sm font-extrabold text-brand-800">
+                    <span className="mt-auto inline-flex items-center gap-2 pt-1 text-sm font-extrabold text-brand-800 md:pt-5">
                       {label}<ArrowRight size={15} className="shrink-0" aria-hidden="true" />
                     </span>
                   </button>

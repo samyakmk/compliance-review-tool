@@ -47,7 +47,10 @@ export function compareFindings(before: Finding[], after: Finding[]) {
 export function compareCopy(before: Evidence[], after: Evidence[]) {
   // Extraction limits each version to 500 blocks. LCS preserves reading order and
   // avoids marking all subsequent blocks as changed after an insertion.
-  const blockKey = ({ page, quote }: Evidence) => JSON.stringify([page ?? null, quote])
+  const blockKey = ({ page, quote }: Evidence) => JSON.stringify([
+    page ?? null,
+    quote.replace(/\s+/g, ' ').trim(),
+  ])
   const oldKeys = before.map(blockKey)
   const newKeys = after.map(blockKey)
   const width = after.length + 1

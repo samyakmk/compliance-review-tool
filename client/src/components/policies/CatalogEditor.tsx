@@ -1,7 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { api, ApiError, type ApprovedTerm, type CatalogPolicy, type CatalogProduct, type CatalogRevision } from '../../api'
+import { api, ApiError, type ApprovedTerm, type CatalogPolicy, type CatalogProduct, type CatalogRevision, type Credential } from '../../api'
 import { RequestError } from '../RequestError'
 import { channelNames } from '../ReviewStatus'
 import { catalogEndpoint, type CatalogKind, organizationLabels, policyKinds, productCategories } from './catalog'
@@ -81,7 +81,7 @@ function productEntries(form: FormData, group: ProductGroup, rows: ProductRow[])
 }
 
 type EditorProps = {
-  profileId: string
+  credential: Credential
   onPublished: (revision: CatalogRevision) => void
   cancelPath: string
 }
@@ -252,7 +252,7 @@ function SelectField({ label, name, choices, value, all, disabled }: {
   )
 }
 
-function PublishForm({ kind, title, profileId, onPublished, cancelPath, payload, children }: EditorProps & {
+function PublishForm({ kind, title, credential, onPublished, cancelPath, payload, children }: EditorProps & {
   kind: CatalogKind; title: string; payload: (form: FormData) => object; children: ReactNode
 }) {
   const [error, setError] = useState<unknown>()
@@ -265,7 +265,7 @@ function PublishForm({ kind, title, profileId, onPublished, cancelPath, payload,
     setSaving(true)
     setError(undefined)
     try {
-      const result = await api<CatalogRevision>(profileId, `${catalogEndpoint}/${kind}`, {
+      const result = await api<CatalogRevision>(credential, `${catalogEndpoint}/${kind}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload(new FormData(event.currentTarget))),
       })

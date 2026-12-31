@@ -12,6 +12,7 @@ import { AssetPreview } from '../components/review/AssetPreview'
 import { ReviewExecution } from '../components/review/ReviewExecution'
 import { ReviewFindings } from '../components/review/ReviewFindings'
 import { ReviewRequirements } from '../components/review/ReviewRequirements'
+import { ReviewerAssignment } from '../components/review/ReviewerAssignment'
 import { DecisionRecord, ReviewerDecision } from '../components/review/ReviewerDecision'
 import { RevisionUpload } from '../components/review/RevisionUpload'
 import { SubmissionAudit } from '../components/review/SubmissionAudit'
@@ -23,13 +24,13 @@ export function ReviewWorkspace() {
   const { submissionId } = useParams()
   const location = useLocation()
   const [params, setParams] = useSearchParams()
-  const { profileId, account } = useSession()
+  const { credential, account } = useSession()
   const reviewer = account?.role === 'reviewer'
   const returnTo = location.state?.returnTo
   const queuePath = typeof returnTo === 'string' && returnTo.startsWith('/queue?') ? returnTo : '/queue'
   const validId = submissionId && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(submissionId)
   const { data: versions, error, refresh } = useResource<SubmissionDetail[]>(
-    profileId, validId ? `/api/submissions/${submissionId}/versions` : null, 3500,
+    credential, validId ? `/api/submissions/${submissionId}/versions` : null, 3500,
   )
   const [data, ...earlier] = versions ?? []
   const [comparisonOpen, setComparisonOpen] = useState(false)
@@ -37,8 +38,9 @@ export function ReviewWorkspace() {
   const [auditRevision, refreshAudit] = useReducer((revision: number) => revision + 1, 0)
   const [uploadedTo, setUploadedTo] = useState<string>()
 
-  const selected = earlier.find(({ version_id }) => version_id === params.get('version')) ?? data
-  const isLatest = selected?.version_id === data?.version_id
+  const requestedVersion = params.get('version')
+  const selected = requestedVersion ? versions?.find(({ version_id }) => version_id === requestedVersion) : data
+  const isLatest = !!selected && selected.version_id === data?.version_id
 
   function refreshAll() {
     refresh()
@@ -61,6 +63,12 @@ export function ReviewWorkspace() {
         <div className="panel p-5 sm:p-7">
           <h1 className="page-title">{reviewer ? 'Review unavailable' : 'Submission unavailable'}</h1>
           <p className="mt-3 text-sm text-muted">This submission could not be found for your account.</p>
+        </div>
+      ) : data && !selected ? (
+        <div className="panel p-5 sm:p-7">
+          <h1 className="page-title">Version unavailable</h1>
+          <p className="mt-3 text-sm text-muted">The linked version could not be found for this submission.</p>
+          <Link className="button mt-4" to={location.pathname} replace state={location.state}>Open latest version</Link>
         </div>
       ) : !data || !selected ? (
         <div className="panel p-5 sm:p-7">
@@ -218,7 +226,7 @@ function SubmitterStatus({ submission, latest, onUploaded, refresh }: {
 function ReviewerWorkspace({ submission, refresh, latestVersion }: {
   submission: SubmissionDetail; refresh: () => void; latestVersion: boolean
 }) {
-  const { profileId } = useSession()
+  const { credential } = useSession()
   const { state } = useLocation()
   const [params, setParams] = useSearchParams()
   const [view, setView] = useState<'findings' | 'history' | 'requirements'>('findings')
@@ -238,14 +246,14 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
   const runId = submission.run_id
   const status = submission.run_status
   const active = status === 'queued' || status === 'running'
-  const latest = useResource<Execution>(profileId, runId ? `${base}/${runId}` : null, active ? 1750 : 0)
-  const history = useResource<Run[]>(profileId, runId ? base : null, 3500)
+  const latest = useResource<Execution>(credential, runId ? `${base}/${runId}` : null, active ? 1750 : 0)
+  const history = useResource<Run[]>(credential, runId ? base : null, 3500)
   const previous = history.data?.filter((run) => run.id !== runId) ?? []
   const requestedAttempt = params.get('attempt')
-  const olderAttempt = previous.find(({ id }) => id === requestedAttempt)?.id ?? ''
+  const olderAttempt = requestedAttempt && requestedAttempt !== runId ? requestedAttempt : ''
   const historical = Boolean(olderAttempt)
   const selectedRunId = historical ? olderAttempt : runId
-  const older = useResource<Execution>(profileId, historical ? `${base}/${olderAttempt}` : null)
+  const older = useResource<Execution>(credential, historical ? `${base}/${olderAttempt}` : null)
   const selection = historical ? older : latest
   const analysis = selection.data
   const transcript = analysis?.steps.find(({ position }) => position === 1)?.evidence
@@ -256,6 +264,7 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
     else next.delete('attempt')
     setParams(next, { replace: true, state })
     setStage(null)
+    setEvidence(undefined)
   }
 
   function locate(item: Evidence, trigger: HTMLButtonElement) {
@@ -279,7 +288,7 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
   }
 
   async function rerun() {
-    if (!profileId || rerunInFlight.current || active) return
+    if (!credential || rerunInFlight.current || active) return
     rerunInFlight.current = true
     if (olderAttempt) selectAttempt('')
     rerunKey.current ??= crypto.randomUUID()
@@ -287,7 +296,7 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
     setRerunning(true)
     setQueued(false)
     try {
-      await api(profileId, base, {
+      await api(credential, base, {
         method: 'POST', headers: { 'Idempotency-Key': rerunKey.current },
       })
       rerunKey.current = undefined
@@ -310,6 +319,7 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
         <AssetPreview submission={submission} evidence={evidence} onClear={() => setEvidence(undefined)}
           previewRef={previewRef} transcript={transcript} onReturn={returnToEvidence} />
         <CampaignContext submission={submission} />
+        {latestVersion && <ReviewerAssignment submission={submission} refresh={refresh} />}
       </div>
       <div className="min-w-0 space-y-5">
         <section ref={analysisRef} tabIndex={-1} className="panel overflow-hidden" aria-labelledby="automation-heading">
@@ -324,17 +334,20 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
             </button>
           </header>
           <div className="space-y-3 border-b border-line px-4 py-3 sm:px-5">
-            <ProgressMeter status={status} completed={submission.completed_steps} total={submission.total_steps} />
-            {historical && <p className="text-xs font-semibold text-muted">Progress reflects the latest attempt.</p>}
+            <ProgressMeter status={historical ? analysis?.run.status ?? null : status}
+              completed={historical ? analysis?.steps.filter((step) => step.status === 'succeeded').length ?? 0 : submission.completed_steps}
+              total={submission.total_steps} />
             {queued && <p className="text-xs font-bold text-brand-800" role="status">Rerun queued.</p>}
             {rerunError !== undefined && <RequestError error={rerunError} />}
             {history.error !== undefined && <RequestError error={history.error} retry={history.refresh} />}
-            {previous.length > 0 && (
+            {(previous.length > 0 || historical) && (
               <label className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold">
                 Review attempt
                 <select className="min-w-0 rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-bold text-muted"
                   value={olderAttempt} onChange={(event) => selectAttempt(event.target.value)}>
                   <option value="">Latest attempt</option>
+                  {historical && !previous.some(({ id }) => id === olderAttempt) &&
+                    <option value={olderAttempt}>Linked attempt</option>}
                   {previous.map((run) => <option key={run.id} value={run.id}>Attempt {run.attempt} · {runLabels[run.status]}</option>)}
                 </select>
               </label>
@@ -359,7 +372,7 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
               : <ExecutionPlaceholder runId={selectedRunId} error={selection.error} />}
           </div>
           <div id="requirements-view" hidden={view !== 'requirements'} className="p-4 sm:p-5">
-            {view === 'requirements' && (analysis ? <ReviewRequirements execution={analysis} />
+            {view === 'requirements' && (analysis ? <ReviewRequirements execution={analysis} onLocate={locate} />
               : <ExecutionPlaceholder runId={selectedRunId} error={selection.error} />)}
           </div>
           <div id="history-view" hidden={view !== 'history'} className="p-4 sm:p-5">
@@ -368,7 +381,9 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
               : <ExecutionPlaceholder runId={selectedRunId} error={selection.error} />)}
           </div>
         </section>
-        <ReviewerDecision submission={submission} runId={selectedRunId} attempt={analysis?.run.attempt} refresh={refresh} canDecide={latestVersion} />
+        <ReviewerDecision submission={submission} runId={analysis?.run.id ?? null}
+          attempt={analysis?.run.attempt} refresh={refresh} canDecide={latestVersion}
+          waitingForAttempt={historical && !analysis} />
       </div>
     </div>
   )

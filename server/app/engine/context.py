@@ -69,6 +69,9 @@ class ContextResult:
 
 
 PREQUALIFICATION_CTA = re.compile(r"\bget\s+pre[ -]?qualified\b", re.IGNORECASE)
+PREQUALIFICATION_QUALIFICATION = re.compile(
+    r"\b(?:approv\w+|guarantee\w*|(?:rate )?lock\w*|underwrit\w*|application)\b", re.IGNORECASE,
+)
 PAID_RELATIONSHIP = re.compile(
     r"\b(?:paid|sponsor(?:ed|ship)?|commission|compensat\w+|earn\w*[^.!?]{0,40}fee)\b",
     re.IGNORECASE,
@@ -192,8 +195,13 @@ def check_context(
     disclosure_triggers = {check.key for check in disclosures if check.triggers}
     affiliate_rule = catalog.policies.get("AFF-01")
     affiliate_applies = affiliate_rule is not None and affiliate_rule["revision"] == 1
-    prequalification_invited = "prequalification" in disclosure_triggers and any(
+    prequalification_invited = any(
         PREQUALIFICATION_CTA.search(block.text) for block in document.text_blocks
+    )
+    mortgage_rule = catalog.policies.get("MQ-01")
+    prequalification_copy = catalog.disclosures.get("prequalification")
+    uses_seeded_trigger = prequalification_copy is not None and (
+        prequalification_copy["condition"] == "Required when inviting customers to prequalify."
     )
 
     def assessments(items: list[Assessment], keys: set[str], *, policy: bool) -> list[Coverage]:
@@ -209,12 +217,21 @@ def check_context(
                 for issue in all_issues
             )
             affiliate_disclosure = policy and item.key == "AFF-01" and affiliate_applies
-            required = affiliate_disclosure or (
-                not policy and item.key == "prequalification" and prequalification_invited
+            prequalification_required = prequalification_invited and (
+                (policy and item.key == "MQ-01" and mortgage_rule is not None
+                 and mortgage_rule["revision"] == 1)
+                or (not policy and item.key == "prequalification" and uses_seeded_trigger)
             )
             unsupported_affiliate_disclosure = (
                 affiliate_disclosure and item.status == "satisfied"
                 and not any(PAID_RELATIONSHIP.search(quote["quote"]) for quote in evidence or ())
+            )
+            unsupported_prequalification = (
+                prequalification_required and item.status == "satisfied"
+                and not any(
+                    PREQUALIFICATION_QUALIFICATION.search(quote["quote"])
+                    for quote in evidence or ()
+                )
             )
             needs_evidence = item.status in {"issue", "satisfied"} or (
                 not policy and item.status == "not_triggered" and item.key in disclosure_triggers
@@ -223,8 +240,11 @@ def check_context(
                 evidence is None
                 or (needs_evidence and not evidence)
                 or (item.status == "issue" and not covered)
-                or (item.status == "not_triggered" and required)
+                or (item.status == "not_triggered" and (
+                    affiliate_disclosure or prequalification_required
+                ))
                 or unsupported_affiliate_disclosure
+                or unsupported_prequalification
                 or not _valid_string(item.explanation, 1500)
             ):
                 invalid.add(item.key)

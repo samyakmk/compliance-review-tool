@@ -15,6 +15,8 @@ Use an account-scoped `Authorization: Bearer <token>` header. Local operators is
 | `POST /api/policy-library/policies` | Policy administrators publish an active policy revision. Returns `201`. |
 | `POST /api/policy-library/policies/{code}/retire` | Policy administrators publish an inactive revision of the current policy. Returns `201`. |
 | `GET /api/submissions` | Reviewers get the queue with the latest version, attempt, finding severity, progress, decision, and ownership for each submission. |
+| `GET /api/reviewers` | Reviewers get the IDs and display names of active reviewer accounts. |
+| `PUT /api/submissions/{submission_id}/reviewer` | Reviewers assign an active reviewer and receive the current submission detail. |
 | `GET /api/my/submissions` | Submitters get latest-version summaries for their own organization. Finding severity and count are withheld. |
 | `GET /api/reviews/metrics` | Reviewers get all-time throughput for recorded workflow and seeded demonstrations, including the labeled manual-screening assumption. |
 | `GET /api/submissions/{submission_id}` | Reviewers and the owning submitter organization get the latest version, campaign context, asset metadata, progress, and decision. Finding severity and count are withheld from submitters. |
@@ -64,6 +66,7 @@ The `202` body includes `submission_id`, `version_id`, `run_id`, `run_status`, a
 
 ## Human decisions and findings
 
+- Send `reviewer_id` and `expected_reviewer_id` to set ownership. Use `null` as the expectation for an unassigned submission. The server rejects a stale assignment with `409`. A replay to the already assigned reviewer returns the current detail. Each assignment change records the actor, assignee, and latest asset version in the audit trail.
 - A decision body includes `outcome`, a nonblank `reason` of at most 4,000 characters, and an optional same-version `run_id`. Include `expected_decision_id` with the current `decision_id` from the submission detail, or `null` for the first decision. A stale expected decision or superseded version returns `409`. The decision rationale appears in status and version history for the submitting organization. Use it to specify actionable changes when requesting a revision.
 - An override body includes `disposition` (`dismissed` or `reinstated`), a nonblank `reason` of at most 4,000 characters, and `expected_override_id` with the current override ID or `null` for the first override. Dismiss an active finding and reinstate a dismissed finding. A stale override ID or invalid disposition transition returns `409`.
 - Overrides require `Idempotency-Key`. Decision clients should supply it too. Earlier decision clients that omit the header receive a payload-scoped replay receipt. Receipt lookup precedes transition checks, so a successful retry returns the original decision or override even after a later change. Reusing an explicit key for different input or another endpoint returns `409`.

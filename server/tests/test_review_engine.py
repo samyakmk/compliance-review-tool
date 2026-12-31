@@ -313,19 +313,20 @@ def test_provider_enforces_structured_outputs_and_handles_errors(
             )
 
 
-@pytest.mark.parametrize("affiliate_status", ["not_triggered", "satisfied"])
+@pytest.mark.parametrize("status", ["not_triggered", "satisfied"])
 def test_clear_prequalification_and_affiliate_triggers_require_assessment(
-    affiliate_status: str,
+    status: str,
 ) -> None:
     scope = Scope(Channel.LANDING_PAGE, OrganizationKind.AFFILIATE)
     model = ScriptedModel({
         "issues": [],
         "policy_assessments": [
-            coverage("AFF-01", affiliate_status, block="0-L1", quote="Northline Media"),
-            *(coverage(key) for key in ("CLM-02", "DSC-01", "MQ-01", "MQ-02")),
+            coverage("AFF-01", status, block="0-L1", quote="Northline Media"),
+            coverage("MQ-01", status, block="0-L2", quote="Get prequalified"),
+            *(coverage(key) for key in ("CLM-02", "DSC-01", "MQ-02")),
         ],
         "disclosure_assessments": [
-            coverage("prequalification", block="0-L2", quote="Get prequalified"),
+            coverage("prequalification", status, block="0-L2", quote="Get prequalified"),
             coverage("estimate-validity"),
         ],
     })
@@ -334,4 +335,23 @@ def test_clear_prequalification_and_affiliate_triggers_require_assessment(
         catalog(Category.MORTGAGE_PREQUALIFICATION, scope), scope, model,
     )
     assert result.summary["assessment"] == "needs_human_review"
-    assert result.summary["unresolved_requirements"] == ["AFF-01", "prequalification"]
+    assert result.summary["unresolved_requirements"] == ["AFF-01", "MQ-01", "prequalification"]
+
+
+def test_rejects_quotes_cut_from_inside_numbers_and_words() -> None:
+    source = AssetSource("loan.txt", "text/plain", b"Compare 15.99% and 7.25% APR options.")
+    model = ScriptedModel({
+        "issues": [
+            proposal(block="0-L1", quote="5.99%"),
+            proposal(block="0-L1", quote="25% APR"),
+            proposal(block="0-L1", quote="option"),
+        ],
+        "policy_assessments": [],
+        "disclosure_assessments": [],
+    })
+    journal = MemoryJournal()
+    result = review_asset(
+        source, catalog(Category.PERSONAL_LOAN, EMAIL), EMAIL, model, journal=journal,
+    )
+    assert result.findings == ()
+    assert journal.results[Stage.CHECK_MISLEADING_CONTENT].result["rejected_issues"] == 3

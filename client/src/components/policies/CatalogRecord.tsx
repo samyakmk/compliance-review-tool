@@ -1,7 +1,7 @@
 import { ArrowLeft, Archive, FilePenLine, History } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { api, type CatalogHistory, type CatalogPolicy, type CatalogProduct, type CatalogRevision } from '../../api'
+import { api, type CatalogHistory, type CatalogPolicy, type CatalogProduct, type CatalogRevision, type Credential } from '../../api'
 import { RequestError } from '../RequestError'
 import { channelNames } from '../ReviewStatus'
 import { formatTimestamp } from '../review/reviewDetails'
@@ -16,7 +16,7 @@ export function CatalogRecord({ detail, kind, reference, cited, edit, publisher,
   reference?: string
   cited: boolean
   edit: boolean
-  publisher?: string
+  publisher?: Credential
   onPublished: (revision: CatalogRevision, retired?: boolean) => void
 }) {
   const { record, history } = detail
@@ -29,7 +29,7 @@ export function CatalogRecord({ detail, kind, reference, cited, edit, publisher,
   const path = catalogPath(kind, record.id, reference, cited)
 
   if (edit && editable) {
-    const props = { profileId: editable, onPublished, cancelPath: path }
+    const props = { credential: editable, onPublished, cancelPath: path }
     return policy ? <PolicyEditor {...props} record={policy} /> : <ProductEditor {...props} record={product} />
   }
 
@@ -53,7 +53,7 @@ export function CatalogRecord({ detail, kind, reference, cited, edit, publisher,
               <FilePenLine size={16} aria-hidden="true" />
               {product ? 'Update product' : policy?.active ? 'New policy revision' : 'Publish active revision'}
             </Link>
-            {policy?.active && <RetirePolicy profileId={editable} policy={policy} onRetired={(revision) => onPublished(revision, true)} />}
+            {policy?.active && <RetirePolicy credential={editable} policy={policy} onRetired={(revision) => onPublished(revision, true)} />}
           </div>}
         </div>
         <div className="flex flex-wrap items-end justify-between gap-3 rounded-lg bg-canvas px-3 py-2.5">
@@ -156,8 +156,8 @@ function ProductContent({ product, reference }: { product: CatalogProduct; refer
   )
 }
 
-function RetirePolicy({ profileId, policy, onRetired }: {
-  profileId: string; policy: CatalogPolicy; onRetired: (revision: CatalogRevision) => void
+function RetirePolicy({ credential, policy, onRetired }: {
+  credential: Credential; policy: CatalogPolicy; onRetired: (revision: CatalogRevision) => void
 }) {
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -170,7 +170,7 @@ function RetirePolicy({ profileId, policy, onRetired }: {
     setBusy(true)
     setError(undefined)
     try {
-      const revision = await api<CatalogRevision>(profileId, `${catalogEndpoint}/policies/${encodeURIComponent(policy.code)}/retire`, {
+      const revision = await api<CatalogRevision>(credential, `${catalogEndpoint}/policies/${encodeURIComponent(policy.code)}/retire`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ expected_revision: policy.revision }),
       })

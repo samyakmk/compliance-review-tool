@@ -21,7 +21,7 @@ from app.models import (
     Stage,
 )
 
-ENGINE_VERSION = "clearpath-review-v2"
+ENGINE_VERSION = "clearpath-review-v3"
 
 type FindingCategory = Literal["product_terms", "disclosure", "misleading_claim", "presentation"]
 type SourceKind = Literal["text", "pdf_text", "visual"]
@@ -88,7 +88,16 @@ class Block:
         words = quote.split()
         if not words or len(quote) > 500:
             return None
-        match = re.search(r"\s+".join(re.escape(word) for word in words), self.text)
+        pattern = r"\s+".join(re.escape(word) for word in words)
+        if re.match(r"\w", words[0]):
+            pattern = r"(?<!\w)" + pattern
+        if re.search(r"\w$", words[-1]):
+            pattern += r"(?!\w)"
+        if words[0][0].isdecimal():
+            pattern = r"(?<!\d[.,])" + pattern
+        if words[-1][-1].isdecimal():
+            pattern += r"(?![.,]\d)"
+        match = re.search(pattern, self.text)
         return self.evidence(*match.span()) if match else None
 
 

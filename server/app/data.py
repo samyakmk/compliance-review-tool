@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 from hashlib import sha256
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import RowMapping, Select, case, func, select, true
@@ -157,7 +158,7 @@ def submission_overview(
             Submission.id, Submission.product_id, ProductRevision.name.label("product_name"),
             Organization.name.label("organization_name"),
             Organization.kind.label("organization_kind"),
-            reviewer.display_name.label("reviewer_name"), Submission.due_on,
+            Submission.reviewer_id, reviewer.display_name.label("reviewer_name"), Submission.due_on,
             version.id.label("version_id"), version.number.label("version_number"),
             version.title, version.channel, version.created_at.label("submitted_at"),
             attempt.id.label("run_id"), attempt.status.label("run_status"),
@@ -377,20 +378,20 @@ def assign_reviewer(
     actor: Principal,
     submission_id: UUID,
     reviewer_id: UUID,
+    *,
+    expected_reviewer_id: UUID | None | Literal[False] = False,
 ) -> None:
     require_role(actor, Role.REVIEWER)
     submission = _submission(session, actor, submission_id, lock=True)
     reviewer = session.get(Account, reviewer_id)
     if reviewer is None or reviewer.role != Role.REVIEWER or not reviewer.active:
         raise MissingRecord("Active reviewer not found.")
-    version_id = session.scalar(
-        select(SubmissionVersion.id)
-        .where(
-            SubmissionVersion.submission_id == submission.id,
-        )
-        .order_by(SubmissionVersion.number.desc())
-        .limit(1)
-    )
+    if submission.reviewer_id == reviewer_id:
+        return
+    if expected_reviewer_id is not False and submission.reviewer_id != expected_reviewer_id:
+        raise StateConflict("The reviewer assignment changed. Refresh before assigning a reviewer.")
+    version = _latest_version(session, submission.id)
+    previous_reviewer_id = submission.reviewer_id
     submission.reviewer_id = reviewer.id
     audit(
         session,
@@ -398,7 +399,9 @@ def assign_reviewer(
         {
             "submission_id": str(submission_id),
             "reviewer_id": str(reviewer_id),
+            "reviewer_name": reviewer.display_name,
+            "previous_reviewer_id": str(previous_reviewer_id) if previous_reviewer_id else None,
         },
         actor_id=actor.id,
-        version_id=version_id,
+        version_id=version.id if version is not None else None,
     )

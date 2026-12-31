@@ -1,11 +1,47 @@
 import { ArrowRight } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import type { Execution, PolicySnapshot, ProductSnapshot } from '../../api'
+import type { Evidence, Execution, PolicySnapshot, ProductSnapshot } from '../../api'
 import { catalogPath, claimStatus, formatTerm } from '../policies/catalog'
+import { EvidenceList, type LocateEvidence } from './EvidenceList'
 import { fieldName } from './reviewDetails'
 
-export function ReviewRequirements({ execution }: { execution: Execution }) {
+const coverageLabels = {
+  satisfied: 'Satisfied',
+  issue: 'Issue found',
+  not_triggered: 'Not triggered',
+  uncertain: 'Needs verification',
+  unverified: 'Unverified',
+}
+
+type Coverage = { status: keyof typeof coverageLabels; explanation: string; evidence: Evidence[] }
+
+function isEvidence(value: unknown): value is Evidence {
+  return !!value && typeof value === 'object'
+    && 'quote' in value && typeof value.quote === 'string'
+    && 'locator' in value && typeof value.locator === 'string'
+}
+
+function readCoverage(value: unknown): Map<string, Coverage> {
+  if (!Array.isArray(value)) return new Map()
+  const entries = new Map<string, Coverage>()
+  for (const item of value) {
+    if (!item || typeof item.key !== 'string' || typeof item.status !== 'string'
+      || !Object.hasOwn(coverageLabels, item.status)
+      || typeof item.explanation !== 'string' || !Array.isArray(item.evidence)) continue
+    entries.set(item.key, {
+      status: item.status as Coverage['status'], explanation: item.explanation,
+      evidence: item.evidence.filter(isEvidence),
+    })
+  }
+  return entries
+}
+
+export function ReviewRequirements({ execution, onLocate }: { execution: Execution; onLocate: LocateEvidence }) {
   const { product, run } = execution
+  const context = execution.steps.find(({ position }) => position === 5)?.result
+  const policyCoverage = readCoverage(context?.policies)
+  const disclosureCoverage = readCoverage(context?.disclosures)
   const policies = Object.entries(run.policies).sort(([a], [b]) => a.localeCompare(b))
   const productGroups = [
     { type: 'term', title: 'Approved terms', keys: Object.keys(product.terms) },
@@ -20,23 +56,50 @@ export function ReviewRequirements({ execution }: { execution: Execution }) {
       </div>
       <section aria-labelledby="captured-policies" className="space-y-2">
         <h4 id="captured-policies" className="text-sm font-extrabold">Applicable policies <span className="ml-1 text-xs text-muted">{policies.length}</span></h4>
-        {policies.map(([code, policy]) => <PolicyReference key={code} code={code} policy={policy} />)}
+        {policies.map(([code, policy]) => <PolicyReference key={code} code={code} policy={policy}
+          coverage={policyCoverage.get(code)} onLocate={onLocate} />)}
         {!policies.length && <p className="text-sm text-muted">No policies were captured for this attempt.</p>}
       </section>
       {productGroups.filter(({ keys }) => keys.length).map(({ type, title, keys }) => (
         <section key={type} aria-labelledby={`approved-${type}`} className="space-y-2">
           <h4 id={`approved-${type}`} className="text-sm font-extrabold">{title}</h4>
-          {keys.sort().map((key) => <ProductReference key={key} reference={`${type}:${key}`} product={product} />)}
+          {keys.sort().map((key) => <ProductReference key={key} reference={`${type}:${key}`} product={product}
+            coverage={type === 'disclosure' ? disclosureCoverage.get(key) : undefined} onLocate={onLocate} />)}
         </section>
       ))}
     </div>
   )
 }
 
-export function PolicyReference({ code, policy }: { code: string; policy?: PolicySnapshot }) {
+type AssessmentProps = { coverage?: Coverage; onLocate?: LocateEvidence }
+
+function RequirementLabel({ label, coverage }: { label: ReactNode; coverage?: Coverage }) {
+  const tone = coverage?.status === 'issue' ? 'bg-rose-50 text-rose-800'
+    : coverage?.status === 'uncertain' || coverage?.status === 'unverified' ? 'bg-amber-50 text-amber-900'
+    : coverage?.status === 'satisfied' ? 'bg-brand-50 text-brand-800' : 'bg-slate-100 text-muted'
+  return (
+    <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-1.5">
+      <span className="min-w-0 break-words">{label}</span>
+      {coverage && <span className={`pill ${tone}`}>{coverageLabels[coverage.status]}</span>}
+    </span>
+  )
+}
+
+function RequirementAssessment({ coverage, onLocate }: AssessmentProps) {
+  if (!coverage || !onLocate) return null
+  return (
+    <div className="mt-3 space-y-2 border-t border-line pt-3">
+      <h5 className="text-xs font-extrabold">Automated assessment</h5>
+      <p className="text-sm text-muted">{coverage.explanation}</p>
+      {coverage.evidence.length > 0 && <EvidenceList evidence={coverage.evidence} onLocate={onLocate} />}
+    </div>
+  )
+}
+
+export function PolicyReference({ code, policy, coverage, onLocate }: { code: string; policy?: PolicySnapshot } & AssessmentProps) {
   return (
     <details className="review-disclosure rounded-md border border-line">
-      <summary><span className="min-w-0 break-words"><span className="text-brand-800">{code}</span>{policy && ` · ${policy.title} · Revision ${policy.revision}`}</span></summary>
+      <summary><RequirementLabel coverage={coverage} label={<><span className="text-brand-800">{code}</span>{policy && ` · ${policy.title} · Revision ${policy.revision}`}</>} /></summary>
       <div className="break-words border-t border-line px-3 py-3 text-sm leading-relaxed">
         {policy ? <>
           <p className="text-xs font-bold text-muted">{fieldName(policy.kind)} policy · Revision {policy.revision}</p>
@@ -44,12 +107,13 @@ export function PolicyReference({ code, policy }: { code: string; policy?: Polic
           <p className="mt-2 text-xs text-muted">{policy.source}</p>
           {policy.revision_id && <LibraryRevisionLink path={catalogPath('policies', policy.revision_id, undefined, true)} revision={policy.revision} />}
         </> : <p className="text-muted">Policy details are unavailable for this attempt.</p>}
+        <RequirementAssessment coverage={coverage} onLocate={onLocate} />
       </div>
     </details>
   )
 }
 
-export function ProductReference({ reference, product }: { reference: string; product: ProductSnapshot }) {
+export function ProductReference({ reference, product, coverage, onLocate }: { reference: string; product: ProductSnapshot } & AssessmentProps) {
   const [type, key] = reference.split(':', 2)
   const term = type === 'term' && key ? product.terms[key] : undefined
   const copies = type === 'claim' ? product.claims : type === 'disclosure' ? product.disclosures : undefined
@@ -59,7 +123,7 @@ export function ProductReference({ reference, product }: { reference: string; pr
     : type === 'disclosure' ? 'Required disclosure' : type === 'term' ? 'Approved term' : 'Product reference'
   return (
     <details className="review-disclosure rounded-md border border-line">
-      <summary><span className="min-w-0 break-words"><span className="text-brand-800">{label}</span> · {fieldName(key ?? reference)} · Revision {product.revision}</span></summary>
+      <summary><RequirementLabel coverage={coverage} label={<><span className="text-brand-800">{label}</span> · {fieldName(key ?? reference)} · Revision {product.revision}</>} /></summary>
       <div className="break-words border-t border-line px-3 py-3 text-sm leading-relaxed">
         <p className="text-xs font-bold text-muted">{product.name} · Revision {product.revision}</p>
         {term ? <p className="mt-1">{formatTerm(term)}</p> : copy ? (
@@ -69,6 +133,7 @@ export function ProductReference({ reference, product }: { reference: string; pr
           </>
         ) : <p className="mt-1 text-muted">This reference is unavailable in the captured revision.</p>}
         {product.id && <LibraryRevisionLink path={catalogPath('products', product.id, reference, true)} revision={product.revision} />}
+        <RequirementAssessment coverage={coverage} onLocate={onLocate} />
       </div>
     </details>
   )

@@ -1,6 +1,6 @@
 import { Download, ExternalLink, FileText, LocateFixed, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type Ref } from 'react'
-import { getAsset, type Evidence, type SubmissionDetail } from '../../api'
+import { getAsset, type Credential, type Evidence, type SubmissionDetail } from '../../api'
 import { RequestError } from '../RequestError'
 import { formatSize } from '../ReviewStatus'
 import { useSession } from '../Session'
@@ -24,7 +24,7 @@ export function AssetPreview({ submission, evidence, onClear, onReturn, previewR
   transcript?: Evidence[]
   heading?: string
 }) {
-  const { profileId } = useSession()
+  const { credential } = useSession()
   const headingId = useId()
   const { version_id: versionId, media_type: mediaType, filename } = submission
   const [generation, setGeneration] = useState(0)
@@ -38,7 +38,7 @@ export function AssetPreview({ submission, evidence, onClear, onReturn, previewR
   const canEmbedPdf = typeof navigator === 'undefined' || navigator.pdfViewerEnabled !== false
 
   useEffect(() => {
-    if (!profileId) return
+    if (!credential) return
     const controller = new AbortController()
     const urls: string[] = []
     function objectUrl(blob: Blob) {
@@ -46,9 +46,9 @@ export function AssetPreview({ submission, evidence, onClear, onReturn, previewR
       urls.push(url)
       return url
     }
-    async function load(profileId: string) {
+    async function load(credential: Credential) {
       try {
-        const blob = await getAsset(profileId, versionId, controller.signal)
+        const blob = await getAsset(credential, versionId, controller.signal)
         const plain = mediaType === 'text/plain'
         const lines = plain && blob.size <= 150_000 ? textLines(await blob.text()) : undefined
         const showLines = lines && lines.length <= 1500
@@ -66,12 +66,12 @@ export function AssetPreview({ submission, evidence, onClear, onReturn, previewR
         if (!controller.signal.aborted) setError(error)
       }
     }
-    void load(profileId)
+    void load(credential)
     return () => {
       controller.abort()
       urls.forEach((url) => URL.revokeObjectURL(url))
     }
-  }, [profileId, versionId, mediaType, image, pdf, generation])
+  }, [credential, versionId, mediaType, image, pdf, generation])
 
   const line = asset?.lines && evidence ? evidenceLine(asset.lines, evidence) : undefined
   const page = pdf && evidence ? evidencePage(evidence) : undefined

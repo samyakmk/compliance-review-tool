@@ -39,4 +39,16 @@ describe('version comparison', () => {
       [first.evidence[0]!, headline], [change, { ...headline, locator: 'line 3' }],
     )).toEqual({ removed: first.evidence, added: [change] })
   })
+
+  it('ignores transcript wrapping while preserving substantive changes', () => {
+    const before = [
+      { quote: 'Make room for what’s next.', locator: 'page 1', page: 1 },
+      { quote: 'Fixed APRs from 5.99%.', locator: 'page 1', page: 1 },
+    ]
+    const after = [
+      { ...before[0]!, quote: 'Make room for\nwhat’s next.' },
+      { ...before[1]!, quote: 'Fixed APRs from 6.99%.' },
+    ]
+    expect(compareCopy(before, after)).toEqual({ removed: [before[1]], added: [after[1]] })
+  })
 })

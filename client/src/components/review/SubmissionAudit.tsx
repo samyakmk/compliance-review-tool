@@ -22,9 +22,9 @@ function actionLabel({ action, details }: AuditEntry) {
 }
 
 export function SubmissionAudit({ submissionId, revision }: { submissionId: string; revision: number }) {
-  const { profileId } = useSession()
+  const { credential } = useSession()
   const path = `/api/submissions/${submissionId}/audit`
-  const { data, error, refresh } = useResource<AuditEntry[]>(profileId, path, 3500, revision)
+  const { data, error, refresh } = useResource<AuditEntry[]>(credential, path, 3500, revision)
 
   return (
     <section className="panel mb-5" aria-labelledby="audit-heading">
@@ -47,6 +47,8 @@ export function SubmissionAudit({ submissionId, revision }: { submissionId: stri
                 </p>
                 {typeof entry.details.finding_title === 'string' &&
                   <p className="mt-1 break-words text-xs font-bold text-muted">{entry.details.finding_title}</p>}
+                {entry.action === 'reviewer_assigned' && typeof entry.details.reviewer_name === 'string' &&
+                  <p className="mt-1 break-words text-sm">Assigned to {entry.details.reviewer_name}</p>}
                 {typeof entry.details.reason === 'string' && (
                   <p className="mt-1 whitespace-pre-wrap break-words text-sm">{entry.details.reason}</p>
                 )}

@@ -17,18 +17,18 @@ function catalogKind(value: string | null): CatalogKind | undefined {
 }
 
 export function PolicyLibrary() {
-  const { account, profileId } = useSession()
+  const { account, credential } = useSession()
   const navigate = useNavigate()
   const location = useLocation()
   const [params] = useSearchParams()
-  const publisher = account?.role === 'policy_admin' ? profileId ?? undefined : undefined
+  const publisher = account?.role === 'policy_admin' ? credential ?? undefined : undefined
   const kind = catalogKind(params.get('record'))
   const revision = kind ? params.get('revision') : null
   const newKind = publisher ? catalogKind(params.get('new')) : undefined
   const editorKind = newKind && !revision ? newKind : undefined
   const showDirectory = !revision && !editorKind
-  const listing = useResource<PolicyCatalog>(profileId, showDirectory ? catalogEndpoint : null)
-  const detail = useResource<CatalogHistory>(profileId, revision ? `${catalogEndpoint}/${kind}/${encodeURIComponent(revision)}` : null)
+  const listing = useResource<PolicyCatalog>(credential, showDirectory ? catalogEndpoint : null)
+  const detail = useResource<CatalogHistory>(credential, revision ? `${catalogEndpoint}/${kind}/${encodeURIComponent(revision)}` : null)
   const [group, setGroup] = useState<LibraryCategory>('all')
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<Category | ''>('')
@@ -56,9 +56,9 @@ export function PolicyLibrary() {
       {!showDirectory && <CatalogBreadcrumb />}
       {typeof notice === 'string' && <p role="status" className="mb-4 rounded-lg border border-brand-100 bg-brand-50 p-3 text-sm font-bold text-brand-950">{notice}</p>}
       {editorKind && publisher && (editorKind === 'products' ? (
-        <ProductEditor profileId={publisher} cancelPath="/policies" onPublished={(revision) => published(editorKind, revision)} />
+        <ProductEditor credential={publisher} cancelPath="/policies" onPublished={(revision) => published(editorKind, revision)} />
       ) : (
-        <PolicyEditor profileId={publisher} cancelPath="/policies" onPublished={(revision) => published(editorKind, revision)} />
+        <PolicyEditor credential={publisher} cancelPath="/policies" onPublished={(revision) => published(editorKind, revision)} />
       ))}
       {revision && kind && (
         detail.error !== undefined ? <RequestError error={detail.error} retry={detail.refresh} />

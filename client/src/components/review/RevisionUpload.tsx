@@ -10,7 +10,7 @@ export function RevisionUpload({ submission, onUploaded, refresh }: {
   onUploaded: () => void
   refresh: () => void
 }) {
-  const { profileId } = useSession()
+  const { credential } = useSession()
   const [expandedPreference, setExpanded] = useState<boolean>()
   const expanded = expandedPreference ?? submission.outcome === 'changes_requested'
   const [uploading, setUploading] = useState(false)
@@ -21,7 +21,7 @@ export function RevisionUpload({ submission, onUploaded, refresh }: {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!profileId || inFlight.current || accepted) return
+    if (!credential || inFlight.current || accepted) return
     const form = new FormData(event.currentTarget)
     form.set('title', submission.title)
     form.set('channel', submission.channel)
@@ -34,7 +34,7 @@ export function RevisionUpload({ submission, onUploaded, refresh }: {
     try {
       prepareAsset(form)
       key.current ??= crypto.randomUUID()
-      await api<ReviewAccepted>(profileId, `/api/submissions/${submission.id}/versions`, {
+      await api<ReviewAccepted>(credential, `/api/submissions/${submission.id}/versions`, {
         method: 'POST',
         headers: { 'Idempotency-Key': key.current },
         body: form,

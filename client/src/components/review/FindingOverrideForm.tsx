@@ -9,7 +9,7 @@ export function FindingOverrideForm({ versionId, findingId, override, refresh }:
   override?: FindingOverride
   refresh: () => void
 }) {
-  const { profileId } = useSession()
+  const { credential } = useSession()
   const [reason, setReason] = useState('')
   const [draft, setDraft] = useState<{ expectedId: string | null; disposition: FindingOverride['disposition'] }>()
   const [saving, setSaving] = useState(false)
@@ -25,13 +25,13 @@ export function FindingOverrideForm({ versionId, findingId, override, refresh }:
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!profileId || inFlight.current || !reason.trim() || !draft || pendingRefresh || stale) return
+    if (!credential || inFlight.current || !reason.trim() || !draft || pendingRefresh || stale) return
     inFlight.current = true
     key.current ??= crypto.randomUUID()
     setSaving(true)
     setError(undefined)
     try {
-      await api<FindingOverride>(profileId, `/api/versions/${versionId}/findings/${findingId}/overrides`, {
+      await api<FindingOverride>(credential, `/api/versions/${versionId}/findings/${findingId}/overrides`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key.current },
         body: JSON.stringify({ disposition: draft.disposition, reason: reason.trim(), expected_override_id: draft.expectedId }),

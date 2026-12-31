@@ -1248,6 +1248,57 @@ async def test_local_demo_profiles_use_seeded_account_permissions(
 
 
 @pytest.mark.anyio
+async def test_reviewer_assignment_requires_role_and_records_one_audit_event(
+    postgres: tuple[sessionmaker[Session], Config], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    factory, _ = postgres
+    with factory.begin() as session:
+        seed_reference_data(session)
+        growth, _ = _login(session, GROWTH)
+        product, _ = current_products(session)[0]
+        version = create_submission(session, growth, product.id, CAMPAIGN, UPLOAD)
+        alternate = Account(
+            email="alternate@example.test", display_name="Alternate", role=Role.REVIEWER,
+        )
+        session.add(alternate)
+        session.flush()
+        alternate_id = str(alternate.id)
+
+    monkeypatch.setenv("CLEARPATH_DEMO_MODE", "1")
+    transport = ASGITransport(app=create_app())
+    async with AsyncClient(transport=transport, base_url="http://localhost") as client:
+        reviewer = {"X-ClearPath-Demo-Profile": "reviewer"}
+        directory = await client.get("/api/reviewers", headers=reviewer)
+        assert directory.status_code == 200
+        reviewers = {record["display_name"]: record["id"] for record in directory.json()}
+        assert reviewers["Alternate"] == alternate_id
+        path = f"/api/submissions/{version.submission_id}/reviewer"
+        update_to = {"reviewer_id": reviewers["Morgan Ellis"], "expected_reviewer_id": None}
+        for role in ("submitter", "policy-admin"):
+            headers = {"X-ClearPath-Demo-Profile": role}
+            assert (await client.get("/api/reviewers", headers=headers)).status_code == 403
+            assert (await client.put(path, headers=headers, json=update_to)).status_code == 403
+        assigned = await client.put(path, headers=reviewer, json=update_to)
+        assert assigned.status_code == 200
+        assert assigned.json()["reviewer_name"] == "Morgan Ellis"
+        assert (await client.put(path, headers=reviewer, json=update_to)).status_code == 200
+        assert (await client.put(
+            path, headers=reviewer, json={**update_to, "reviewer_id": alternate_id},
+        )).status_code == 409
+        assert (await client.put(
+            path, headers=reviewer, json={**update_to, "reviewer_id": str(growth.id)},
+        )).status_code == 404
+        audit = await client.get(
+            f"/api/submissions/{version.submission_id}/audit", headers=reviewer,
+        )
+        assignments = [entry for entry in audit.json() if entry["action"] == "reviewer_assigned"]
+        assert len(assignments) == 1
+        assert assignments[0]["version_id"] == str(version.id)
+        assert assignments[0]["actor_id"] == reviewers["Morgan Ellis"]
+        assert assignments[0]["details"]["reviewer_name"] == "Morgan Ellis"
+
+
+@pytest.mark.anyio
 async def test_demo_revision_decision_and_override_lifecycle(
     postgres: tuple[sessionmaker[Session], Config], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
