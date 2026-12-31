@@ -2,20 +2,20 @@
   "name": "clearpath",
   "private": true,
   "workspaces": [
-    "frontend"
+    "client"
   ],
   "engines": {
     "node": "^20.19.0 || ^22.13.0 || >=24"
   },
   "scripts": {
     "setup": "node scripts/python.mjs setup",
-    "dev": "concurrently --kill-others --names api,web \"npm run dev:api\" \"npm run dev --workspace frontend\"",
+    "dev": "concurrently --kill-others --names server,client \"npm run dev:api\" \"npm run dev --workspace client\"",
     "dev:api": "node scripts/python.mjs -m uvicorn app.main:create_app --factory --reload --reload-dir app --host 127.0.0.1 --port 8000",
-    "build": "npm run build --workspace frontend",
+    "build": "npm run build --workspace client",
     "start": "node scripts/python.mjs -m uvicorn app.main:create_production_app --factory --host 127.0.0.1 --port 8000",
-    "test": "npm run test --workspace frontend && node scripts/python.mjs -m pytest",
-    "lint": "npm run lint --workspace frontend && node scripts/python.mjs -m ruff check .",
-    "typecheck": "npm run typecheck --workspace frontend && node scripts/python.mjs -m mypy",
+    "test": "npm run test --workspace client && node scripts/python.mjs -m pytest",
+    "lint": "npm run lint --workspace client && node scripts/python.mjs -m ruff check .",
+    "typecheck": "npm run typecheck --workspace client && node scripts/python.mjs -m mypy",
     "check": "npm run lint && npm run typecheck && npm test",
     "db": "node scripts/python.mjs -m alembic"
   },

@@ -1,5 +1,5 @@
 {
-  "name": "@clearpath/frontend",
+  "name": "@clearpath/client",
   "private": true,
   "type": "module",
   "scripts": {

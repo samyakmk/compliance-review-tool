@@ -2,8 +2,8 @@
 
 ## 1. Foundation
 
-- **Frontend** — React, TypeScript, Vite, Tailwind CSS.
-- **Backend** — Python and FastAPI.
+- **Client** — React, TypeScript, Vite, Tailwind CSS.
+- **Server** — Python and FastAPI.
 - **Database** — PostgreSQL with SQLAlchemy and Alembic.
 - **AI** — OpenAI API with structured outputs and document analysis.
 - **Build and execution** — npm from the repository root.

@@ -2,19 +2,19 @@
 
 ## Foundation
 
-React and TypeScript render four routes with fictional examples. Vite proxies relative `/api` requests to FastAPI in development. After the build, FastAPI serves the frontend and API on one origin, including direct entry to each screen. `GET /api/health` checks that the API process is responding.
+React and TypeScript render four routes with fictional examples. Vite proxies relative `/api` requests to FastAPI in development. After the build, FastAPI serves the client and API on one origin, including direct entry to each screen. `GET /api/health` checks that the API process is responding.
 
-The backend owns server configuration, SQLAlchemy metadata, the PostgreSQL driver, Alembic migration history, and the OpenAI SDK dependency. The baseline records the start of migration history. The core data layer, live OpenAI review execution, and human decisions are subsequent stages.
+The server owns configuration, SQLAlchemy metadata, the PostgreSQL driver, Alembic migration history, and the OpenAI SDK dependency. The baseline records the start of migration history. The core data layer, live OpenAI review execution, and human decisions are subsequent stages.
 
 | Directory | Responsibility |
 | --- | --- |
-| `frontend/src/pages/` | Submission portal (`/submit`), review queue (`/queue`), review workspace (`/reviews/:submissionId`), and policy library (`/policies`) |
-| `frontend/src/components/` | Shared presentation components |
-| `frontend/src/demo.ts` | Fictional assets, submissions, and review results |
-| `frontend/src/styles.css`, `frontend/tailwind.config.js` | Shared typography, color tokens, panels, controls, and focus states |
-| `backend/app/` | FastAPI entry points, server configuration, and SQLAlchemy metadata |
-| `backend/migrations/` | Alembic configuration and revisions |
-| `backend/tests/` | API and configuration tests |
+| `client/src/pages/` | Submission portal (`/submit`), review queue (`/queue`), review workspace (`/reviews/:submissionId`), and policy library (`/policies`) |
+| `client/src/components/` | Shared presentation components |
+| `client/src/demo.ts` | Fictional assets, submissions, and review results |
+| `client/src/styles.css`, `client/tailwind.config.js` | Shared typography, color tokens, panels, controls, and focus states |
+| `server/app/` | FastAPI entry points, server configuration, and SQLAlchemy metadata |
+| `server/migrations/` | Alembic configuration and revisions |
+| `server/tests/` | API and configuration tests |
 | `scripts/` | npm entry point for the repository-local Python environment |
 
 ## Domain terms
@@ -40,7 +40,7 @@ The backend owns server configuration, SQLAlchemy metadata, the PostgreSQL drive
 
 ## Implementation conventions
 
-- Keep HTTP validation in FastAPI, review rules in backend services, and database writes explicit. Add tables through Alembic as the corresponding feature lands.
-- Integrate the OpenAI API in the backend with structured output validation. Treat asset text as untrusted content. Save source evidence and policy references so a reviewer can verify each conclusion.
+- Keep HTTP validation in FastAPI, review rules in server services, and database writes explicit. Add tables through Alembic as the corresponding feature lands.
+- Integrate the OpenAI API in the server with structured output validation. Treat asset text as untrusted content. Save source evidence and policy references so a reviewer can verify each conclusion.
 - Keep client routes and the API same-origin. Use typed response contracts and the shared Tailwind components. The design uses a charcoal navigation rail, restrained green accents, and explicit status text alongside color.
-- Keep Vitest tests next to frontend source and pytest tests in `backend/tests/`. Exercise business rules with synthetic assets, use a stubbed OpenAI boundary, and use disposable PostgreSQL databases for migration and persistence tests.
+- Keep Vitest tests next to client source and pytest tests in `server/tests/`. Exercise business rules with synthetic assets, use a stubbed OpenAI boundary, and use disposable PostgreSQL databases for migration and persistence tests.

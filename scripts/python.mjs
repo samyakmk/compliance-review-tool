@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const backend = join(root, 'backend')
-const venv = join(backend, '.venv')
+const server = join(root, 'server')
+const venv = join(server, '.venv')
 const windows = process.platform === 'win32'
 const python = join(venv, windows ? 'Scripts/python.exe' : 'bin/python')
 const [command, ...args] = process.argv.slice(2)
@@ -26,15 +26,15 @@ if (command === 'setup') {
     run(bootstrapPython, [
       '-c',
       'import sys; sys.exit("ClearPath requires Python 3.12 or newer.") if sys.version_info < (3, 12) else None',
-    ], backend)
-    run(bootstrapPython, ['-m', 'venv', venv], backend)
+    ], server)
+    run(bootstrapPython, ['-m', 'venv', venv], server)
   }
   run(process.execPath, [process.env.npm_execpath, 'ci', '--no-audit', '--no-fund'], root)
-  run(python, ['-m', 'pip', 'install', '-r', 'requirements-dev.txt'], backend)
+  run(python, ['-m', 'pip', 'install', '-r', 'requirements-dev.txt'], server)
 } else {
   if (!existsSync(python)) {
-    console.error('Run npm run setup to create the backend virtual environment.')
+    console.error('Run npm run setup to create the server virtual environment.')
     process.exit(1)
   }
-  run(python, [command, ...args], backend)
+  run(python, [command, ...args], server)
 }

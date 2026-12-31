@@ -6,6 +6,13 @@ from app.config import load_settings
 from app.db import database_url
 
 
+@pytest.fixture(autouse=True)
+def use_temporary_database_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.db.load_settings", lambda: load_settings(tmp_path / ".env"))
+
+
 def test_process_environment_overrides_dotenv(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
