@@ -58,6 +58,34 @@ class SubmissionSummary(BaseModel):
     severity: Severity | None
 
 
+class Throughput(BaseModel):
+    submissions: int = 0
+    approvals: int = 0
+    revised_submissions: int = 0
+    revisions: int = 0
+    decided_versions: int = 0
+    decisions: int = 0
+    overrides: int = 0
+    assignments: int = 0
+    reruns: int = 0
+    attempts: int = 0
+    successful_attempts: int = 0
+    failed_attempts: int = 0
+    screened_versions: int = 0
+    worker_timed_attempts: int = 0
+    demo_captures: int = 0
+    median_first_decision_seconds: float | None = None
+    median_approval_seconds: float | None = None
+    median_automation_seconds: float | None = None
+    median_demo_capture_seconds: float | None = None
+
+
+class ReviewMetrics(BaseModel):
+    recorded: Throughput
+    demo: Throughput
+    manual_minutes_per_version: int
+
+
 class SubmissionDetail(SubmissionSummary):
     audience: str
     campaign_context: JsonObject

@@ -1000,7 +1000,7 @@ async def test_queue_projects_latest_version_attempt_and_decision(
     factory, _ = postgres
     with factory.begin() as session:
         seed_reference_data(session)
-        assert seed_demo_submissions(session) == 3
+        assert seed_demo_submissions(session) == 9
         assert seed_demo_submissions(session) == 0
         growth, growth_token = _login(session, GROWTH)
         _, affiliate_token = _login(session, AFFILIATE)
@@ -1015,14 +1015,36 @@ async def test_queue_projects_latest_version_attempt_and_decision(
         assert response.status_code == 200
         assert response.headers["cache-control"] == "private, no-store"
         rows = response.json()
-        assert len(rows) == 3
-        loan = next(item for item in rows if item["organization_name"] == "Growth Marketing")
+        assert len(rows) == 9
+        loan = next(item for item in rows if item["title"] == "Spring personal loan campaign")
         assert loan["severity"] == "high" and loan["finding_count"] == 2
         assert loan["completed_steps"] == loan["total_steps"] == 7
         assert loan["reviewer_name"] == "Morgan Ellis"
         assert "campaign_context" not in loan and "filename" not in loan
-        affiliate = next(item for item in rows if item["organization_kind"] == "affiliate")
+        affiliate = next(
+            item for item in rows if item["title"] == "Everyday Rewards partner newsletter"
+        )
         assert affiliate["outcome"] == "approved" and affiliate["severity"] is None
+        by_title = {row["title"]: row for row in rows}
+        assert by_title["Northline First-home checklist"]["outcome"] == "changes_requested"
+        assert by_title["Northline Seller-ready guide"]["outcome"] == "escalated"
+        assert by_title["Daily essentials"]["outcome"] == "approved"
+        assert by_title["Before you tour"]["finding_count"] == 0
+        assert by_title["Plan a project"]["outcome"] is None
+        campaign = by_title["Make room for what's next"]
+        revised_url = f"{queue}/{campaign['id']}"
+        versions = (await client.get(f"{revised_url}/versions", headers=reviewer)).json()
+        final, original = versions
+        assert [row["version_number"] for row in versions] == [2, 1]
+        assert final["media_type"] == "image/png" and final["finding_count"] == 0
+        assert final["outcome"] is None and original["outcome"] == "changes_requested"
+        run_url = f"/api/versions/{original['version_id']}/reviews/{original['run_id']}"
+        run = (await client.get(run_url, headers=reviewer)).json()
+        assert any(
+            "term:fixed_apr_min" in item["product_refs"]
+            and any("5.99%" in span["quote"] and span["page"] == 1 for span in item["evidence"])
+            for item in run["findings"]
+        )
         url = f"{queue}/{loan['id']}"
         assert (await client.get(url, headers=_bearer(affiliate_token))).status_code == 404
         detail = (await client.get(url, headers=_bearer(growth_token))).json()
@@ -1055,6 +1077,93 @@ async def test_queue_projects_latest_version_attempt_and_decision(
         assert revised["version_id"] == str(version.id) and revised["version_number"] == 2
         assert revised["outcome"] is None and revised["severity"] is None
         assert revised["completed_steps"] == 0 and revised["finding_count"] == 0
+
+
+@pytest.mark.anyio
+async def test_throughput_uses_persisted_attempts_and_decisions(
+    postgres: tuple[sessionmaker[Session], Config],
+) -> None:
+    factory, _ = postgres
+    with factory.begin() as session:
+        seed_reference_data(session)
+        submitter, submitter_token = _login(session, GROWTH)
+        reviewer, reviewer_token = _login(session, REVIEWER)
+        admin, admin_token = _login(session, ADMIN)
+        current = publish_product(session, admin, replace(PRODUCTS[0], name="Current Flex Loan"))
+        seed_demo_submissions(session)
+        visual_run = session.scalars(
+            select(ReviewRun)
+            .join(SubmissionVersion, SubmissionVersion.id == ReviewRun.version_id)
+            .where(SubmissionVersion.title == "Make room for what's next")
+            .order_by(SubmissionVersion.number)
+        ).first()
+        assert visual_run and visual_run.product_revision_id != current.id
+        loan, _ = next(
+            pair for pair in current_products(session) if pair[0].category == Category.PERSONAL_LOAN
+        )
+
+    model = ScriptedModel({
+        "issues": [],
+        "policy_assessments": [coverage(code) for code in ("CLM-02", "PL-01", "DSC-01")],
+        "disclosure_assessments": [
+            coverage(code) for code in ("eligibility", "rate-qualification")
+        ],
+    })
+    submitted = submit_for_review(
+        factory, submitter, loan.id, CAMPAIGN,
+        Upload("accurate-fee.txt", "text/plain", b"No origination fee."), model=model,
+    )
+    assert submitted.run_status == RunStatus.SUCCEEDED
+    with factory.begin() as session:
+        queue_review(session, reviewer, submitted.version_id, engine_version=ENGINE_VERSION)
+        assign_reviewer(session, reviewer, submitted.submission_id, reviewer.id)
+        first = record_decision(
+            session, reviewer, submitted.version_id, Outcome.ESCALATED, "Verify final placement.",
+        )
+        latest = record_decision(
+            session, reviewer, submitted.version_id, Outcome.APPROVED, "Final placement confirmed.",
+        )
+        run = session.get_one(ReviewRun, submitted.run_id)
+        submission = session.get_one(Submission, submitted.submission_id)
+        version = session.get_one(SubmissionVersion, submitted.version_id)
+        assert run.finished_at and run.started_at
+        runtime = (run.finished_at - run.started_at).total_seconds()
+        time_to_first = (first.created_at - version.created_at).total_seconds()
+        time_to_approval = (latest.created_at - submission.created_at).total_seconds()
+
+    url = "/api/reviews/metrics"
+    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as c:
+        assert (await c.get(url)).status_code == 401
+        for token in (submitter_token, admin_token):
+            assert (await c.get(url, headers=_bearer(token))).status_code == 403
+        response = await c.get(url, headers=_bearer(reviewer_token))
+        assert response.status_code == 200, response.text
+        report = response.json()
+        assert response.headers["cache-control"] == "private, no-store"
+        assert report["manual_minutes_per_version"] == 30
+        demo = report["demo"]
+        assert (demo["submissions"], demo["approvals"], demo["revisions"]) == (9, 3, 2)
+        assert demo["successful_attempts"] == demo["screened_versions"] == 11
+        assert demo["decisions"] == 7 and demo["overrides"] == 1
+        assert demo["demo_captures"] == 8
+        assert demo["median_demo_capture_seconds"] > 0
+        assert demo["median_automation_seconds"] is None and demo["median_approval_seconds"] is None
+        recorded = report["recorded"]
+        assert recorded["submissions"] == recorded["approvals"] == 1
+        assert recorded["decisions"] == 2 and recorded["decided_versions"] == 1
+        assert recorded["assignments"] == recorded["reruns"] == 1
+        assert recorded["attempts"] == 2 and recorded["successful_attempts"] == 1
+        assert recorded["worker_timed_attempts"] == recorded["screened_versions"] == 1
+        assert recorded["demo_captures"] == 0
+        assert recorded["median_automation_seconds"] == pytest.approx(runtime)
+        assert recorded["median_first_decision_seconds"] == pytest.approx(time_to_first)
+        assert recorded["median_approval_seconds"] == pytest.approx(time_to_approval)
+
+        with factory.begin() as session:
+            queue_revision(session, submitter, submitted.submission_id, CAMPAIGN, UPLOAD)
+        revised = (await c.get(url, headers=_bearer(reviewer_token))).json()["recorded"]
+        assert revised["submissions"] == revised["revised_submissions"] == revised["revisions"] == 1
+        assert revised["approvals"] == 0 and revised["median_approval_seconds"] is None
 
 
 @pytest.mark.anyio
@@ -1092,9 +1201,18 @@ async def test_local_demo_profiles_use_seeded_account_permissions(
         assert (await client.get("/api/submissions", headers=submitter)).status_code == 403
         assert (await client.get("/api/submissions", headers=admin)).status_code == 403
         queue = (await client.get("/api/submissions", headers=reviewer)).json()
-        assert len(queue) == 3
+        assert len(queue) == 9
         own = next(row for row in queue if row["organization_name"] == "Growth Marketing")
         affiliate = next(row for row in queue if row["organization_kind"] == "affiliate")
+
+        mine = await client.get("/api/my/submissions", headers=submitter)
+        assert mine.status_code == 200 and mine.headers["cache-control"] == "private, no-store"
+        assert {row["id"] for row in mine.json()} == {
+            row["id"] for row in queue if row["organization_name"] == "Growth Marketing"
+        }
+        assert all(row["severity"] is None and row["finding_count"] == 0 for row in mine.json())
+        assert (await client.get("/api/my/submissions", headers=reviewer)).status_code == 403
+        assert (await client.get("/api/my/submissions", headers=admin)).status_code == 403
         assert (await client.get(
             f"/api/submissions/{own['id']}", headers=submitter,
         )).status_code == 200

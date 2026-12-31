@@ -21,7 +21,7 @@ from app.models import (
     Stage,
 )
 
-ENGINE_VERSION = "clearpath-review-v1"
+ENGINE_VERSION = "clearpath-review-v2"
 
 type FindingCategory = Literal["product_terms", "disclosure", "misleading_claim", "presentation"]
 type SourceKind = Literal["text", "pdf_text", "visual"]

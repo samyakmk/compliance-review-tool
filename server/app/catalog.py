@@ -277,9 +277,18 @@ def review_catalog(
     product: Product,
     channel: Channel,
     organization_kind: OrganizationKind,
+    *,
+    reference_policy_codes: tuple[str, ...] | None = None,
 ) -> tuple[ProductRevision, dict[str, PolicySnapshot]]:
-    # Both catalog selections use one PostgreSQL statement snapshot.
-    revision = aliased(PolicyRevision, _latest_policy_revisions().subquery())
+    # Both catalog selections use one PostgreSQL statement snapshot. Demo replay can
+    # select the original published product and the policy codes used by its evaluation.
+    policy_revisions = _latest_policy_revisions()
+    if reference_policy_codes is not None:
+        policy_revisions = select(PolicyRevision).where(PolicyRevision.revision == 1)
+    revision = aliased(PolicyRevision, policy_revisions.subquery())
+    approved_product = select(ProductRevision.id).where(ProductRevision.product_id == product.id)
+    if reference_policy_codes is not None:
+        approved_product = approved_product.where(ProductRevision.revision == 1)
     applicable = (
         select(revision, Policy.code.label("policy_code"))
         .join(
@@ -295,25 +304,24 @@ def review_catalog(
                 revision.organization_kind == organization_kind,
             ),
         )
-        .subquery()
     )
-    policy = aliased(PolicyRevision, applicable)
+    if reference_policy_codes is not None:
+        applicable = applicable.where(Policy.code.in_(reference_policy_codes))
+    applicable_rows = applicable.subquery()
+    policy = aliased(PolicyRevision, applicable_rows)
     product_revision_id = (
-        select(ProductRevision.id)
-        .where(
-            ProductRevision.product_id == product.id,
-        )
+        approved_product
         .order_by(ProductRevision.revision.desc())
         .limit(1)
         .correlate(None)
         .scalar_subquery()
     )
     rows = session.execute(
-        select(ProductRevision, policy, applicable.c.policy_code)
+        select(ProductRevision, policy, applicable_rows.c.policy_code)
         .select_from(ProductRevision)
-        .outerjoin(applicable, true())
+        .outerjoin(applicable_rows, true())
         .where(ProductRevision.id == product_revision_id)
-        .order_by(applicable.c.policy_code),
+        .order_by(applicable_rows.c.policy_code),
     ).all()
     if not rows:
         raise MissingRecord("No approved product revision exists.")

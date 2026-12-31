@@ -1,0 +1,284 @@
+{
+  "sha256": "0e0ff6e7bd8b32f1e2ae07b56e6be8507feb7abb0ae52cea94b4c5a6aaa645e8",
+  "policy_codes": [
+    "CLM-02",
+    "DSC-01",
+    "PL-01"
+  ],
+  "captures": [
+    {
+      "catalog_sha256": "668d4ad33811683d04fab249bd1818ef5316d0d01643f89705f0695958e623b2",
+      "model": "gpt-5.4-mini",
+      "elapsed_seconds": 5.941,
+      "responses": {
+        "VisualTranscript": {
+          "pages": [
+            {
+              "page": 1,
+              "blocks": [
+                {
+                  "text": "ClearPath",
+                  "region": "top"
+                },
+                {
+                  "text": "FLEX PERSONAL LOAN",
+                  "region": "top"
+                },
+                {
+                  "text": "Plan a\nproject.",
+                  "region": "middle"
+                },
+                {
+                  "text": "Borrow up to $35,000.",
+                  "region": "middle"
+                },
+                {
+                  "text": "Loans are subject to eligibility and credit approval.",
+                  "region": "middle"
+                },
+                {
+                  "text": "No origination fee.",
+                  "region": "middle"
+                },
+                {
+                  "text": "Fixed APRs range from 6.99% to 24.99%.",
+                  "region": "middle"
+                },
+                {
+                  "text": "Your APR depends on creditworthiness, loan amount and repayment term.",
+                  "region": "middle"
+                },
+                {
+                  "text": "Explore the Flex Personal Loan",
+                  "region": "middle"
+                },
+                {
+                  "text": "clearpath.example/personal-loans",
+                  "region": "bottom"
+                }
+              ],
+              "has_unreadable_text": false
+            }
+          ]
+        },
+        "ContextReview": {
+          "issues": [],
+          "policy_assessments": [
+            {
+              "key": "CLM-02",
+              "status": "satisfied",
+              "explanation": "The ad does not make a guaranteed approval claim; it includes the required eligibility qualification instead.",
+              "evidence": [
+                {
+                  "block_id": "1-V4",
+                  "quote": "Borrow up to $35,000."
+                },
+                {
+                  "block_id": "1-V5",
+                  "quote": "Loans are subject to eligibility and credit approval."
+                }
+              ]
+            },
+            {
+              "key": "DSC-01",
+              "status": "satisfied",
+              "explanation": "The numerical APR claim is shown as APR, matches the approved range, and includes the required rate qualification beside the claim.",
+              "evidence": [
+                {
+                  "block_id": "1-V7",
+                  "quote": "Fixed APRs range from 6.99% to 24.99%."
+                },
+                {
+                  "block_id": "1-V8",
+                  "quote": "Your APR depends on creditworthiness, loan amount and repayment term."
+                }
+              ]
+            },
+            {
+              "key": "PL-01",
+              "status": "satisfied",
+              "explanation": "The loan amount claim uses the approved maximum and is paired with the eligibility disclosure.",
+              "evidence": [
+                {
+                  "block_id": "1-V4",
+                  "quote": "Borrow up to $35,000."
+                },
+                {
+                  "block_id": "1-V5",
+                  "quote": "Loans are subject to eligibility and credit approval."
+                }
+              ]
+            }
+          ],
+          "disclosure_assessments": [
+            {
+              "key": "rate-qualification",
+              "status": "satisfied",
+              "explanation": "The numerical APR claim is immediately followed by the required qualification text.",
+              "evidence": [
+                {
+                  "block_id": "1-V7",
+                  "quote": "Fixed APRs range from 6.99% to 24.99%."
+                },
+                {
+                  "block_id": "1-V8",
+                  "quote": "Your APR depends on creditworthiness, loan amount and repayment term."
+                }
+              ]
+            },
+            {
+              "key": "eligibility",
+              "status": "satisfied",
+              "explanation": "The amount claim is paired with the required eligibility disclosure in visible adjacent text.",
+              "evidence": [
+                {
+                  "block_id": "1-V4",
+                  "quote": "Borrow up to $35,000."
+                },
+                {
+                  "block_id": "1-V5",
+                  "quote": "Loans are subject to eligibility and credit approval."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "catalog_sha256": "218700d5dadeee6d3f014e53b5ca4b7c82bad20070f8ad07f18deb8fb790e1db",
+      "model": "gpt-5.4-mini",
+      "elapsed_seconds": 5.707,
+      "responses": {
+        "VisualTranscript": {
+          "pages": [
+            {
+              "page": 1,
+              "blocks": [
+                {
+                  "text": "ClearPath",
+                  "region": "top"
+                },
+                {
+                  "text": "FLEX PERSONAL LOAN",
+                  "region": "top"
+                },
+                {
+                  "text": "Plan a\nproject.",
+                  "region": "middle"
+                },
+                {
+                  "text": "Borrow up to $35,000.",
+                  "region": "bottom"
+                },
+                {
+                  "text": "Loans are subject to eligibility and credit approval.",
+                  "region": "bottom"
+                },
+                {
+                  "text": "No origination fee.",
+                  "region": "bottom"
+                },
+                {
+                  "text": "Fixed APRs range from 6.99% to 24.99%.",
+                  "region": "bottom"
+                },
+                {
+                  "text": "Your APR depends on creditworthiness, loan amount and repayment term.",
+                  "region": "bottom"
+                },
+                {
+                  "text": "Explore the Flex Personal Loan",
+                  "region": "bottom"
+                },
+                {
+                  "text": "clearpath.example/personal-loans",
+                  "region": "bottom"
+                }
+              ],
+              "has_unreadable_text": false
+            }
+          ]
+        },
+        "ContextReview": {
+          "issues": [],
+          "policy_assessments": [
+            {
+              "key": "CLM-02",
+              "status": "satisfied",
+              "explanation": "The asset includes an eligibility limitation rather than guaranteed or unconditional approval language.",
+              "evidence": [
+                {
+                  "block_id": "1-V5",
+                  "quote": "Loans are subject to eligibility and credit approval."
+                }
+              ]
+            },
+            {
+              "key": "DSC-01",
+              "status": "satisfied",
+              "explanation": "The numerical APR claim matches the approved fixed APR range and is paired with the required rate qualification beside the claim.",
+              "evidence": [
+                {
+                  "block_id": "1-V7",
+                  "quote": "Fixed APRs range from 6.99% to 24.99%."
+                },
+                {
+                  "block_id": "1-V8",
+                  "quote": "Your APR depends on creditworthiness, loan amount and repayment term."
+                }
+              ]
+            },
+            {
+              "key": "PL-01",
+              "status": "satisfied",
+              "explanation": "The asset uses the approved loan amount claim and includes the required eligibility disclosure nearby.",
+              "evidence": [
+                {
+                  "block_id": "1-V4",
+                  "quote": "Borrow up to $35,000."
+                },
+                {
+                  "block_id": "1-V5",
+                  "quote": "Loans are subject to eligibility and credit approval."
+                }
+              ]
+            }
+          ],
+          "disclosure_assessments": [
+            {
+              "key": "rate-qualification",
+              "status": "satisfied",
+              "explanation": "The numerical APR claim is accompanied by the full approved rate qualification in close proximity.",
+              "evidence": [
+                {
+                  "block_id": "1-V7",
+                  "quote": "Fixed APRs range from 6.99% to 24.99%."
+                },
+                {
+                  "block_id": "1-V8",
+                  "quote": "Your APR depends on creditworthiness, loan amount and repayment term."
+                }
+              ]
+            },
+            {
+              "key": "eligibility",
+              "status": "satisfied",
+              "explanation": "The amount claim is accompanied by the required eligibility disclosure in close proximity.",
+              "evidence": [
+                {
+                  "block_id": "1-V4",
+                  "quote": "Borrow up to $35,000."
+                },
+                {
+                  "block_id": "1-V5",
+                  "quote": "Loans are subject to eligibility and credit approval."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

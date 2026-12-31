@@ -1,6 +1,7 @@
 """Contextual policy assessment and server-side validation of its evidence."""
 
 import json
+import re
 from dataclasses import asdict, dataclass
 from typing import Literal
 
@@ -67,6 +68,12 @@ class ContextResult:
     invalid_assessments: int
 
 
+PREQUALIFICATION_CTA = re.compile(r"\bget\s+pre[ -]?qualified\b", re.IGNORECASE)
+PAID_RELATIONSHIP = re.compile(
+    r"\b(?:paid|sponsor(?:ed|ship)?|commission|compensat\w+|earn\w*[^.!?]{0,40}fee)\b",
+    re.IGNORECASE,
+)
+
 ASSESS = """
 You review fictional ClearPath marketing for a human reviewer. The input contains captured
 approved product terms, claims, disclosures, scoped policies, and source blocks for one asset.
@@ -80,7 +87,10 @@ material leaves a material question. An issue assessment needs a matching propos
 or a matching deterministic mismatch. Include exact quotes and block IDs for satisfied and
 issue assessments. When a deterministic cue suggests a disclosure applies, include the
 source quote that explains any decision that it does not apply. Provide an explanation for
-any uncertainty.
+any uncertainty. A visible "Get prequalified" action triggers the prequalification disclosure.
+A headline that describes an estimate does not supply the separate approval, rate-lock, and
+underwriting qualifications. If the captured affiliate rule applies to every placement, an
+affiliate name alone is not evidence that the paid relationship was disclosed.
 
 Identify misleading impressions, unsupported or absolute claims, missing qualifications,
 and overlooked numeric or descriptive product conflicts. Claims with status "restricted"
@@ -180,6 +190,11 @@ def check_context(
     all_issues = issues + [term.issue(catalog) for term in terms if not term.matches]
 
     disclosure_triggers = {check.key for check in disclosures if check.triggers}
+    affiliate_rule = catalog.policies.get("AFF-01")
+    affiliate_applies = affiliate_rule is not None and affiliate_rule["revision"] == 1
+    prequalification_invited = "prequalification" in disclosure_triggers and any(
+        PREQUALIFICATION_CTA.search(block.text) for block in document.text_blocks
+    )
 
     def assessments(items: list[Assessment], keys: set[str], *, policy: bool) -> list[Coverage]:
         indexed: dict[str, Coverage] = {}
@@ -193,6 +208,14 @@ def check_context(
                 else f"disclosure:{item.key}" in issue.product_refs
                 for issue in all_issues
             )
+            affiliate_disclosure = policy and item.key == "AFF-01" and affiliate_applies
+            required = affiliate_disclosure or (
+                not policy and item.key == "prequalification" and prequalification_invited
+            )
+            unsupported_affiliate_disclosure = (
+                affiliate_disclosure and item.status == "satisfied"
+                and not any(PAID_RELATIONSHIP.search(quote["quote"]) for quote in evidence or ())
+            )
             needs_evidence = item.status in {"issue", "satisfied"} or (
                 not policy and item.status == "not_triggered" and item.key in disclosure_triggers
             )
@@ -200,6 +223,8 @@ def check_context(
                 evidence is None
                 or (needs_evidence and not evidence)
                 or (item.status == "issue" and not covered)
+                or (item.status == "not_triggered" and required)
+                or unsupported_affiliate_disclosure
                 or not _valid_string(item.explanation, 1500)
             ):
                 invalid.add(item.key)

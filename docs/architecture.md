@@ -4,7 +4,7 @@
 
 React and TypeScript render a demo profile picker and four work screens. The submission portal, review queue, review workspace, and policy library read persisted PostgreSQL records. Vite proxies relative `/api` requests to FastAPI in development. After the build, FastAPI serves the client and API on one origin, including direct entry to each screen. `GET /api/health` checks that the API process is responding.
 
-FastAPI accepts authenticated uploads, queues automated reviews, and exposes version-scoped progress and execution history. The API and review worker run in the same FastAPI process in development and production. In local demo mode, the standalone profile picker opens role-specific tools. Reviewers can inspect the original asset, findings, captured requirements, and seven-stage execution history together. Findings link to the exact product and policy revisions in the read-only library. Policy administrators use the same library to publish new revisions and retire policies. Submitters can track progress, read feedback on each version, and upload a revised asset from their organization’s submission status link. FastAPI resolves the selected account and applies the same service-level authorization as for bearer callers. See the [review API contracts](review-api.md).
+FastAPI accepts authenticated uploads, queues automated reviews, and exposes version-scoped progress and execution history. The API and review worker run in the same FastAPI process in development and production. In local demo mode, the standalone profile picker opens role-specific tools. Reviewers can inspect the original asset, findings, captured requirements, and seven-stage execution history together. Findings link to the exact product and policy revisions in the read-only library. Policy administrators use the same library to publish new revisions and retire policies. Submitters can find their organization’s submissions in the portal, track progress, read feedback on each version, and upload revised assets. The reviewer queue reports throughput from version, run, decision and audit records. FastAPI resolves the selected account and applies the same service-level authorization as for bearer callers. See the [review API contracts](review-api.md).
 
 | Directory | Responsibility |
 | --- | --- |
@@ -18,6 +18,7 @@ FastAPI accepts authenticated uploads, queues automated reviews, and exposes ver
 | `server/app/auth.py`, `api.py`, `api_types.py` | Account resolution, role checks, uploads, progress, and execution contracts |
 | `server/app/review_requests.py` | Account-scoped idempotency receipts for uploads, reruns, decisions, and overrides |
 | `server/app/seed.py`, `demo.py` | Fictional catalog and accounts, opt-in persisted review examples, and operator token issuance |
+| `server/app/metrics.py` | Reviewer-only throughput across recorded workflow and fictional demonstration history |
 | `server/migrations/` | Alembic configuration and revisions |
 | `server/tests/` | API, configuration, and isolated PostgreSQL integration tests |
 | `scripts/` | npm entry point for the repository-local Python environment |

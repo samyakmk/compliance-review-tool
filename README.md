@@ -37,19 +37,13 @@ npm run db:seed -- --demo
 npm run dev
 ```
 
-The seed includes an internal personal-loan email with high-severity findings, a mortgage landing page with an unverified disclosure, and an approved affiliate newsletter. The examples are persisted and can be opened without an OpenAI key. Seeding again preserves existing records and creates no duplicate examples. Run `npm run db:seed` for catalog and accounts only.
+The demo seed provides nine fictional campaigns across personal loans, credit cards, and mortgage prequalification. It includes eight visual assets, version histories, and automated evidence available offline. Re-running the seed preserves existing records. Run `npm run db:seed` for catalog and accounts only.
 
 ### Try the submission and review workflow
 
-Open [ClearPath](http://127.0.0.1:5173/) and choose a preset profile. The browser remembers your choice for the tab. Use **Log out** in the sidebar to return to the profile picker and choose another role.
+Open [ClearPath](http://127.0.0.1:5173/) and choose a preset profile. Submitters find their organization's work in **My submissions**. Reviewers can open **Operational metrics** in the queue alongside the seeded campaigns. Policy Administrators publish changes from **Policy library**. Use **Log out** in the sidebar to switch profiles.
 
-1. Choose **Submitter** and upload a PDF, PNG, JPEG, or UTF-8 text asset up to 5 MiB. Open **Track this submission** and save the status link.
-2. Switch to **Reviewer** and open the submission from the queue. Inspect the original, evidence, requirements and execution history. You can dismiss or reinstate a finding with rationale, rerun checks, or escalate the version. Choose **Request changes** and name the copy to edit, where it appears and what the submitter should change.
-3. Switch back to **Submitter** and reopen the saved link. Read the decision and use **Upload a revision** to submit updated creative. Every revision starts its own automated review and awaits its own decision.
-4. Switch to **Reviewer**, open the latest version, and choose **Compare versions**. Review added and removed extracted copy, inspect originals side by side, and check resolved, persistent and new findings. Select any earlier version to see its decision, asset and attempts. Open **Audit trail** for the chronological record across versions.
-5. Record **Approve** on the latest version. Switch back to **Submitter** to confirm that version is approved. If you upload another revision, the approved version stays in history and the new version awaits review.
-
-The **Reviewer** profile can search the policy library and open a cited revision directly from a finding. The **Policy Administrator** profile can add products, edit terms, claims, and disclosures, publish policy revisions, and retire outdated policies. New submissions and reviewer-requested reruns capture the latest applicable revisions. Earlier attempts and automatic retries retain their original catalog.
+The [demo walkthrough](docs/demo-walkthrough.md) includes upload-ready assets, a live submission-to-approval script, examples for the offline path, and the definitions behind the throughput report.
 
 The picker is intended for the fictional local database and is available only on localhost. API integrations can still use bearer tokens issued with `npm run db:token -- <email>`. If the model is unavailable, the asset and submission are saved and the worker reports the failure.
 

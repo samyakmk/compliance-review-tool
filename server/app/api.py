@@ -36,6 +36,7 @@ from app.api_types import (
     ProductOption,
     Progress,
     ReviewAccepted,
+    ReviewMetrics,
     RunState,
     SubmissionDetail,
     SubmissionSummary,
@@ -61,6 +62,7 @@ from app.demo_profiles import (
 from app.engine.extract import SUPPORTED_TYPES
 from app.engine.types import ENGINE_VERSION
 from app.engine.worker import queue_revision, queue_submission
+from app.metrics import review_metrics
 from app.models import (
     MAX_ASSET_BYTES,
     Channel,
@@ -253,6 +255,27 @@ def review_queue(
             SubmissionSummary.model_validate(record)
             for record in submission_overview(session, actor)
         ]
+
+
+@router.get("/my/submissions", tags=["submissions"])
+def my_submissions(
+    actor: Actor, session: DatabaseSession, response: Response,
+) -> list[SubmissionSummary]:
+    response.headers["Cache-Control"] = "private, no-store"
+    with review_errors():
+        return [
+            SubmissionSummary.model_validate({**record, "severity": None, "finding_count": 0})
+            for record in submission_overview(session, actor, own=True)
+        ]
+
+
+@router.get("/reviews/metrics", tags=["reviews"])
+def throughput_metrics(
+    actor: Actor, session: DatabaseSession, response: Response,
+) -> ReviewMetrics:
+    response.headers["Cache-Control"] = "private, no-store"
+    with review_errors():
+        return review_metrics(session, actor)
 
 
 @router.get("/submissions/{submission_id}", tags=["submissions"])

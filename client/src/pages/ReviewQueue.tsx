@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { reviewPath, type Submission } from '../api'
 import { PageHeading } from '../components/PageHeading'
 import { RequestError } from '../components/RequestError'
+import { ReviewMetrics } from '../components/ReviewMetrics'
 import { ProgressMeter } from '../components/ReviewProgress'
 import { channelNames, formatDate, ReviewStatus, SeverityBadge, submissionStatus } from '../components/ReviewStatus'
 import { useSession } from '../components/Session'
@@ -33,6 +34,7 @@ export function ReviewQueue() {
   return (
     <div className="page">
       <PageHeading title="Review queue" description="Prioritize incoming work and open a submission to review its evidence." />
+      <ReviewMetrics />
       <Queue />
     </div>
   )

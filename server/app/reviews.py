@@ -76,6 +76,7 @@ def queue_initial_review(
     version_id: UUID,
     *,
     engine_version: str,
+    reference_policy_codes: tuple[str, ...] | None = None,
 ) -> ReviewRun:
     """Queue the first attempt on a version created by this submitter."""
     require_role(actor, Role.SUBMITTER)
@@ -84,6 +85,7 @@ def queue_initial_review(
         raise MissingRecord("Submission version not found.")
     return _queue_review(
         session, actor, version_id, engine_version=engine_version, initial_only=True,
+        reference_policy_codes=reference_policy_codes,
     )
 
 
@@ -94,6 +96,7 @@ def _queue_review(
     *,
     engine_version: str,
     initial_only: bool = False,
+    reference_policy_codes: tuple[str, ...] | None = None,
 ) -> ReviewRun:
     if not engine_version.strip() or len(engine_version) > 100:
         raise ValueError("Provide a review engine version of up to 100 characters.")
@@ -125,7 +128,8 @@ def _queue_review(
         .where(Submission.id == version.submission_id),
     ).one()
     approved_product, policies = review_catalog(
-        session, product, version.channel, organization.kind
+        session, product, version.channel, organization.kind,
+        reference_policy_codes=reference_policy_codes,
     )
     return _add_run(session, ReviewRun(
         version_id=version.id,

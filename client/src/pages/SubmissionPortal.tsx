@@ -1,21 +1,58 @@
-import { CheckCircle2, ChevronRight, Send, UploadCloud } from 'lucide-react'
+import { CheckCircle2, ChevronRight, ClipboardList, Send, UploadCloud } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { api, reviewPath, type Product, type Progress, type ReviewAccepted, type Run } from '../api'
+import { api, reviewPath, type Product, type Progress, type ReviewAccepted, type Run, type Submission } from '../api'
 import { AssetUploadField, prepareAsset } from '../components/AssetUploadField'
 import { PageHeading } from '../components/PageHeading'
 import { RequestError } from '../components/RequestError'
 import { SubmissionProgress } from '../components/ReviewProgress'
-import { channelNames } from '../components/ReviewStatus'
+import { channelNames, formatDate, ReviewStatus } from '../components/ReviewStatus'
 import { useSession } from '../components/Session'
 import { useResource } from '../useResource'
 
 export function SubmissionPortal() {
   return (
     <div className="page">
-      <PageHeading title="Submission portal" description="Send a marketing asset and its campaign details to compliance." />
+      <PageHeading title="Submission portal" description="Send a marketing asset and its campaign details to compliance."
+        action={<a className="button" href="#my-submissions">My submissions</a>} />
       <SubmissionForm />
+      <MySubmissions />
     </div>
+  )
+}
+
+function MySubmissions() {
+  const { profileId, account } = useSession()
+  const { data, error, refresh } = useResource<Submission[]>(profileId, '/api/my/submissions', 5000)
+
+  return (
+    <section id="my-submissions" className="panel mt-5 scroll-mt-5">
+      <header className="panel-header border-b border-line">
+        <span className="panel-icon"><ClipboardList size={18} aria-hidden="true" /></span>
+        <div>
+          <h2 className="panel-title">My submissions</h2>
+          <p className="mt-0.5 text-xs text-muted">{account?.organization_name}</p>
+        </div>
+      </header>
+      {error !== undefined && <div className="p-4"><RequestError error={error} retry={refresh} /></div>}
+      {!data && error === undefined && <p className="p-4 text-sm text-muted" role="status">Loading submissions…</p>}
+      {data?.length === 0 && <p className="p-4 text-sm text-muted">Your organization’s submissions will appear here.</p>}
+      {data && data.length > 0 && <ul className="divide-y divide-line">
+        {data.map((row) => (
+          <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-5">
+            <div className="min-w-0">
+              <Link className="break-words text-sm font-extrabold text-brand-800 hover:underline" to={reviewPath(row.id)}>
+                {row.title}
+              </Link>
+              <p className="mt-1 text-xs text-muted">
+                {channelNames[row.channel]} · Version {row.version_number} · {formatDate(row.submitted_at)}
+              </p>
+            </div>
+            <ReviewStatus submission={row} />
+          </li>
+        ))}
+      </ul>}
+    </section>
   )
 }
 

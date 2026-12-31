@@ -82,12 +82,12 @@ def list_submissions(session: Session, actor: Principal) -> list[Submission]:
 
 def submission_overview(
     session: Session, actor: Principal, submission_id: UUID | None = None,
-    *, include_history: bool = False,
+    *, include_history: bool = False, own: bool = False,
 ) -> list[RowMapping]:
     """Read version summaries, latest attempts and decisions in one database snapshot."""
     scope = _submission_query(actor)
     if submission_id is None:
-        require_role(actor, Role.REVIEWER)
+        require_role(actor, Role.SUBMITTER if own else Role.REVIEWER)
     else:
         scope = scope.where(Submission.id == submission_id)
 

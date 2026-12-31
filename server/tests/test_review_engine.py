@@ -311,3 +311,27 @@ def test_provider_enforces_structured_outputs_and_handles_errors(
                 ContextReview, "Review instructions", [{"type": "input_text", "text": "Asset"}],
                 max_output_tokens=500,
             )
+
+
+@pytest.mark.parametrize("affiliate_status", ["not_triggered", "satisfied"])
+def test_clear_prequalification_and_affiliate_triggers_require_assessment(
+    affiliate_status: str,
+) -> None:
+    scope = Scope(Channel.LANDING_PAGE, OrganizationKind.AFFILIATE)
+    model = ScriptedModel({
+        "issues": [],
+        "policy_assessments": [
+            coverage("AFF-01", affiliate_status, block="0-L1", quote="Northline Media"),
+            *(coverage(key) for key in ("CLM-02", "DSC-01", "MQ-01", "MQ-02")),
+        ],
+        "disclosure_assessments": [
+            coverage("prequalification", block="0-L2", quote="Get prequalified"),
+            coverage("estimate-validity"),
+        ],
+    })
+    result = review_asset(
+        AssetSource("cta.txt", "text/plain", b"Northline Media\nGet prequalified"),
+        catalog(Category.MORTGAGE_PREQUALIFICATION, scope), scope, model,
+    )
+    assert result.summary["assessment"] == "needs_human_review"
+    assert result.summary["unresolved_requirements"] == ["AFF-01", "prequalification"]

@@ -15,6 +15,8 @@ Use an account-scoped `Authorization: Bearer <token>` header. Local operators is
 | `POST /api/policy-library/policies` | Policy administrators publish an active policy revision. Returns `201`. |
 | `POST /api/policy-library/policies/{code}/retire` | Policy administrators publish an inactive revision of the current policy. Returns `201`. |
 | `GET /api/submissions` | Reviewers get the queue with the latest version, attempt, finding severity, progress, decision, and ownership for each submission. |
+| `GET /api/my/submissions` | Submitters get latest-version summaries for their own organization. Finding severity and count are withheld. |
+| `GET /api/reviews/metrics` | Reviewers get all-time throughput for recorded workflow and seeded demonstrations, including the labeled manual-screening assumption. |
 | `GET /api/submissions/{submission_id}` | Reviewers and the owning submitter organization get the latest version, campaign context, asset metadata, progress, and decision. Finding severity and count are withheld from submitters. |
 | `GET /api/submissions/{submission_id}/versions` | Reviewers and the owning submitter organization get all version snapshots, newest first, with each version’s asset metadata, latest run and latest decision. Finding severity and count are withheld from submitters. |
 | `GET /api/submissions/{submission_id}/audit` | Reviewers get all version-scoped audit events for a submission, oldest first, including actor, timestamp, action, version, run and details. Worker actions have a null actor. |
@@ -27,6 +29,12 @@ Use an account-scoped `Authorization: Bearer <token>` header. Local operators is
 | `GET /api/versions/{version_id}/reviews/{run_id}/progress` | Owning submitter organization and reviewers get the run state, `total_steps`, and ordered stage states. Stages appear when they start. Error text is restricted to reviewers. |
 | `GET /api/versions/{version_id}/reviews/{run_id}` | Reviewers get the run, captured product and policies, ordered stages, findings, and finding overrides. |
 | `POST /api/versions/{version_id}/reviews` | Reviewer queues a fresh attempt against the current catalog. Takes no body. Returns `202`. |
+
+## Throughput
+
+The metrics response contains `recorded` and `demo` totals and the illustrative `manual_minutes_per_version` assumption. The two cohorts use the submission's seed origin, so subsequent activity on a seeded submission stays with that example. Approval counts follow the latest version and latest decision. Distinct screened versions count a successful review once per version. Multiple reviews of a version still count as multiple attempts.
+
+Timing fields are medians in seconds, or `null` when the sample is empty. Successful worker attempts use start-to-finish durations. The recorded cohort's decision timings use version submission to first decision and initial submission to current approval. The demo cohort reports live-capture durations separately from worker timings. See the [demo metric definitions](demo-walkthrough.md#reading-the-metrics).
 
 ## Policy library publication
 

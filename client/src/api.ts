@@ -50,6 +50,34 @@ export type Submission = {
   severity: Severity | null
 }
 
+export type Throughput = {
+  submissions: number
+  approvals: number
+  revised_submissions: number
+  revisions: number
+  decided_versions: number
+  decisions: number
+  overrides: number
+  assignments: number
+  reruns: number
+  attempts: number
+  successful_attempts: number
+  failed_attempts: number
+  screened_versions: number
+  worker_timed_attempts: number
+  demo_captures: number
+  median_first_decision_seconds: number | null
+  median_approval_seconds: number | null
+  median_automation_seconds: number | null
+  median_demo_capture_seconds: number | null
+}
+
+export type ReviewMetrics = {
+  recorded: Throughput
+  demo: Throughput
+  manual_minutes_per_version: number
+}
+
 export type SubmissionDetail = Submission & {
   audience: string
   campaign_context: Record<string, unknown>

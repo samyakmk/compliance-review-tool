@@ -1,0 +1,275 @@
+{
+  "sha256": "f78171ce64e69363ce8cf2f566c01eecd82fcd0b4cf0b502bac854b9faa863bb",
+  "policy_codes": [
+    "CLM-02",
+    "DSC-01",
+    "MQ-01",
+    "MQ-02"
+  ],
+  "captures": [
+    {
+      "catalog_sha256": "f05672b468b17d6ea82a9222cbde27d3c7aa2bcc66988630799d45dcac69ae72",
+      "model": "gpt-5.4-mini",
+      "elapsed_seconds": 6.499,
+      "responses": {
+        "VisualTranscript": {
+          "pages": [
+            {
+              "page": 1,
+              "blocks": [
+                {
+                  "text": "ClearPath",
+                  "region": "top"
+                },
+                {
+                  "text": "HOMEBUYER PREQUALIFICATION",
+                  "region": "top"
+                },
+                {
+                  "text": "A budget before\nyou tour.",
+                  "region": "middle"
+                },
+                {
+                  "text": "Get an estimate of how much you\nmay qualify to borrow.",
+                  "region": "middle"
+                },
+                {
+                  "text": "Get prequalified",
+                  "region": "middle"
+                },
+                {
+                  "text": "Important prequalification information",
+                  "region": "bottom"
+                },
+                {
+                  "text": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting.",
+                  "region": "bottom"
+                },
+                {
+                  "text": "What to expect",
+                  "region": "bottom"
+                },
+                {
+                  "text": "Prequalifying uses a soft credit check with your permission. A later application may\nrequire a hard credit inquiry.",
+                  "region": "bottom"
+                },
+                {
+                  "text": "Estimates are valid for up to 60 days if your information stays current.",
+                  "region": "bottom"
+                },
+                {
+                  "text": "ClearPath · Homebuyer resources",
+                  "region": "bottom"
+                }
+              ],
+              "has_unreadable_text": false
+            }
+          ]
+        },
+        "ContextReview": {
+          "issues": [],
+          "policy_assessments": [
+            {
+              "key": "CLM-02",
+              "status": "not_triggered",
+              "explanation": "The asset is about mortgage prequalification and does not make guaranteed approval or unconditional eligibility claims. The copy instead adds the required qualification that approval is not guaranteed and underwriting applies.",
+              "evidence": []
+            },
+            {
+              "key": "DSC-01",
+              "status": "not_triggered",
+              "explanation": "The asset contains no numerical APR claim or rate claim, so this policy is irrelevant here.",
+              "evidence": []
+            },
+            {
+              "key": "MQ-01",
+              "status": "satisfied",
+              "explanation": "The creative describes prequalification as an estimate and includes the approved approval/rate lock/underwriting disclosure near the invitation to prequalify.",
+              "evidence": [
+                {
+                  "block_id": "1-V4",
+                  "quote": "Get an estimate of how much you\nmay qualify to borrow."
+                },
+                {
+                  "block_id": "1-V7",
+                  "quote": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting."
+                }
+              ]
+            },
+            {
+              "key": "MQ-02",
+              "status": "satisfied",
+              "explanation": "The soft inquiry claim is limited to prequalification and is qualified by permission, with the later hard inquiry note included.",
+              "evidence": [
+                {
+                  "block_id": "1-V9",
+                  "quote": "Prequalifying uses a soft credit check with your permission. A later application may\nrequire a hard credit inquiry."
+                }
+              ]
+            }
+          ],
+          "disclosure_assessments": [
+            {
+              "key": "prequalification",
+              "status": "satisfied",
+              "explanation": "The asset invites users to prequalify and includes the required disclosure that prequalification is only an estimate and does not guarantee approval or lock a rate, with underwriting referenced.",
+              "evidence": [
+                {
+                  "block_id": "1-V5",
+                  "quote": "Get prequalified"
+                },
+                {
+                  "block_id": "1-V7",
+                  "quote": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting."
+                }
+              ]
+            },
+            {
+              "key": "estimate-validity",
+              "status": "satisfied",
+              "explanation": "The asset discusses estimate validity and includes the required statement that estimates are valid up to 60 days if information stays current.",
+              "evidence": [
+                {
+                  "block_id": "1-V10",
+                  "quote": "Estimates are valid for up to 60 days if your information stays current."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "catalog_sha256": "7cb76a3f351cee0d5ad4c786980de7411326e873bc577cd189b59e15f0c0d815",
+      "model": "gpt-5.4-mini",
+      "elapsed_seconds": 6.514,
+      "responses": {
+        "VisualTranscript": {
+          "pages": [
+            {
+              "page": 1,
+              "blocks": [
+                {
+                  "text": "ClearPath",
+                  "region": "top"
+                },
+                {
+                  "text": "HOMEBUYER PREQUALIFICATION",
+                  "region": "top"
+                },
+                {
+                  "text": "A budget before\nyou tour.",
+                  "region": "middle"
+                },
+                {
+                  "text": "Get an estimate of how much you\nmay qualify to borrow.",
+                  "region": "middle"
+                },
+                {
+                  "text": "Get prequalified",
+                  "region": "middle"
+                },
+                {
+                  "text": "Important prequalification information",
+                  "region": "middle"
+                },
+                {
+                  "text": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting.",
+                  "region": "middle"
+                },
+                {
+                  "text": "What to expect",
+                  "region": "bottom"
+                },
+                {
+                  "text": "Prequalifying uses a soft credit check with your permission. A later application may\nrequire a hard credit inquiry.",
+                  "region": "bottom"
+                },
+                {
+                  "text": "Estimates are valid for up to 60 days if your information stays current.",
+                  "region": "bottom"
+                },
+                {
+                  "text": "ClearPath · Homebuyer resources",
+                  "region": "bottom"
+                }
+              ],
+              "has_unreadable_text": false
+            }
+          ]
+        },
+        "ContextReview": {
+          "issues": [],
+          "policy_assessments": [
+            {
+              "key": "CLM-02",
+              "status": "not_triggered",
+              "explanation": "The asset does not make a guaranteed approval or unconditional eligibility claim; it uses estimate and prequalification language instead.",
+              "evidence": []
+            },
+            {
+              "key": "DSC-01",
+              "status": "not_triggered",
+              "explanation": "The asset contains no numerical APR or borrowing-rate claim.",
+              "evidence": []
+            },
+            {
+              "key": "MQ-01",
+              "status": "satisfied",
+              "explanation": "The creative describes prequalification as an estimate and includes the required statement about approval, rate lock, and underwriting near the invitation to prequalify.",
+              "evidence": [
+                {
+                  "block_id": "1-V4",
+                  "quote": "Get an estimate of how much you\nmay qualify to borrow."
+                },
+                {
+                  "block_id": "1-V7",
+                  "quote": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting."
+                }
+              ]
+            },
+            {
+              "key": "MQ-02",
+              "status": "satisfied",
+              "explanation": "The soft inquiry claim is limited to prequalification and includes the permission qualifier, plus the later hard inquiry caveat.",
+              "evidence": [
+                {
+                  "block_id": "1-V9",
+                  "quote": "Prequalifying uses a soft credit check with your permission. A later application may\nrequire a hard credit inquiry."
+                }
+              ]
+            }
+          ],
+          "disclosure_assessments": [
+            {
+              "key": "prequalification",
+              "status": "satisfied",
+              "explanation": "The asset contains the required prequalification disclosure near the invitation to prequalify.",
+              "evidence": [
+                {
+                  "block_id": "1-V4",
+                  "quote": "Get an estimate of how much you\nmay qualify to borrow."
+                },
+                {
+                  "block_id": "1-V7",
+                  "quote": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting."
+                }
+              ]
+            },
+            {
+              "key": "estimate-validity",
+              "status": "satisfied",
+              "explanation": "The asset states the estimate validity period and includes the required condition about information staying current.",
+              "evidence": [
+                {
+                  "block_id": "1-V10",
+                  "quote": "Estimates are valid for up to 60 days if your information stays current."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -49,7 +49,7 @@ ELIGIBILITY = re.compile(
     re.IGNORECASE,
 )
 REWARDS_TRIGGER = re.compile(r"\b(?:cash[ -]back|earn rewards)\b", re.IGNORECASE)
-MORTGAGE_TRIGGER = re.compile(r"\bpre[ -]?qualif(?:y|ication|ying)\b", re.IGNORECASE)
+MORTGAGE_TRIGGER = re.compile(r"\bpre[ -]?qualif(?:y|ication|ying|ied)\b", re.IGNORECASE)
 
 POLICY_TRIGGERS = {
     "CLM-02": ELIGIBILITY,
