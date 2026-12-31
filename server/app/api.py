@@ -345,9 +345,12 @@ def history(
 ) -> list[RunState]:
     response.headers["Cache-Control"] = "private, no-store"
     with review_errors():
-        return [
+        runs = [
             RunState.model_validate(run) for run in list_review_progress(session, actor, version_id)
         ]
+    if actor.role == Role.SUBMITTER:
+        return [run.model_copy(update={"error": None}) for run in runs]
+    return runs
 
 
 @router.get("/versions/{version_id}/reviews/{run_id}/progress", tags=["reviews"])
@@ -357,7 +360,12 @@ def progress(
     response.headers["Cache-Control"] = "private, no-store"
     with review_errors():
         run, steps = review_progress(session, actor, version_id, run_id)
-        return Progress.model_validate({"run": run, "steps": steps})
+        result = Progress.model_validate({"run": run, "steps": steps})
+    if actor.role == Role.SUBMITTER:
+        result.run.error = None
+        for step in result.steps:
+            step.error = None
+    return result
 
 
 @router.get("/versions/{version_id}/reviews/{run_id}", tags=["reviews"])

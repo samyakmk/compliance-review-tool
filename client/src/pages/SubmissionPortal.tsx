@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { api, reviewPath, type Product, type Progress, type ReviewAccepted, type Run } from '../api'
 import { PageHeading } from '../components/PageHeading'
 import { RequestError } from '../components/RequestError'
-import { ProgressMeter, StepList } from '../components/ReviewProgress'
+import { SubmissionProgress } from '../components/ReviewProgress'
 import { channelNames, formatSize } from '../components/ReviewStatus'
 import { useSession } from '../components/Session'
 import { useResource } from '../useResource'
@@ -209,10 +209,9 @@ function SubmissionReceipt({ accepted, title, reset }: {
       <div className="space-y-4 p-5 sm:p-6">
         {attempts.error !== undefined && <RequestError error={attempts.error} retry={attempts.refresh} />}
         {progress.error !== undefined && <RequestError error={progress.error} retry={progress.refresh} />}
-        <ProgressMeter status={status} completed={progress.data?.steps.filter(({ status }) => status === 'succeeded').length ?? 0} total={progress.data?.total_steps ?? 7} />
-        {progress.data && <StepList progress={progress.data} />}
-        {status === 'succeeded' && <p className="text-sm text-muted" role="status">Automated checks are complete. Your asset is ready for compliance review.</p>}
-        {status === 'failed' && <p className="text-sm text-muted">Your submission is saved and remains available to compliance.</p>}
+        <SubmissionProgress status={status}
+          completed={progress.data?.steps.filter(({ status }) => status === 'succeeded').length ?? 0}
+          total={progress.data?.total_steps ?? 7} />
       </div>
       <footer className="flex flex-wrap gap-3 border-t border-line p-5 sm:px-6">
         <Link className="button button-primary" to={reviewPath(accepted.submission_id)}>Track this submission <ChevronRight size={16} aria-hidden="true" /></Link>

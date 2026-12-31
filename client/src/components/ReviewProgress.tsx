@@ -1,7 +1,6 @@
-import { Check, Circle, CircleAlert, LoaderCircle } from 'lucide-react'
-import type { Progress, RunStatus } from '../api'
+import type { RunStatus } from '../api'
 
-const steps = [
+export const stageNames = [
   'Extract asset content',
   'Identify applicable policies',
   'Verify claims and product terms',
@@ -11,7 +10,7 @@ const steps = [
   'Prioritize findings and summarize',
 ]
 
-const runLabels: Record<RunStatus, string> = {
+export const runLabels: Record<RunStatus, string> = {
   queued: 'Queued',
   running: 'Processing',
   succeeded: 'Checks complete',
@@ -36,27 +35,19 @@ export function ProgressMeter({ completed, total, status }: {
   )
 }
 
-export function StepList({ progress }: { progress: Pick<Progress, 'steps' | 'run'> }) {
-  const byPosition = new Map(progress.steps.map((step) => [step.position, step]))
+export function SubmissionProgress({ completed, total, status, decided = false }: {
+  completed: number; total: number; status: RunStatus | null; decided?: boolean
+}) {
+  const message = {
+    queued: 'Automated checks are queued.',
+    running: 'ClearPath is checking the submitted asset.',
+    succeeded: decided ? 'Automated checks are complete.' : 'Automated checks are complete. Your asset is ready for compliance review.',
+    failed: 'Your submission is saved and remains available to compliance.',
+  }
   return (
-    <>
-      {progress.run.error && <p className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800" role="status">{progress.run.error}</p>}
-      <ol className="divide-y divide-line">
-        {steps.map((title, index) => {
-          const step = byPosition.get(index + 1)
-          const status = step?.status
-          const Icon = status === 'succeeded' ? Check : status === 'failed' ? CircleAlert : status === 'running' ? LoaderCircle : Circle
-          return (
-            <li key={title} className="flex items-start gap-2 py-2.5 text-sm">
-              <Icon className={`mt-0.5 shrink-0 ${status === 'failed' ? 'text-rose-700' : status ? 'text-brand-700' : 'text-slate-400'}`} size={16} aria-hidden="true" />
-              <span className="font-semibold">{title}</span>
-              <span className="ml-auto shrink-0 text-xs text-muted">
-                {status === 'succeeded' ? 'Complete' : status === 'failed' ? 'Failed' : status === 'running' ? 'Running' : 'Pending'}
-              </span>
-            </li>
-          )
-        })}
-      </ol>
-    </>
+    <div className="space-y-3">
+      <ProgressMeter completed={completed} total={total} status={status} />
+      <p className="text-sm leading-relaxed text-muted" role="status">{status ? message[status] : 'Your submission has been received.'}</p>
+    </div>
   )
 }

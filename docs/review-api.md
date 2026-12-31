@@ -15,8 +15,8 @@ Use an account-scoped `Authorization: Bearer <token>` header. Local operators is
 | `POST /api/submissions` | Submitter uploads the first version and queues its first run. Returns `202`. |
 | `POST /api/submissions/{submission_id}/versions` | Submitter in the owning organization uploads a new immutable version and queues its first run. Returns `202`. |
 | `GET /api/versions/{version_id}/asset` | Owning submitter organization and reviewers can download the original bytes as an attachment. |
-| `GET /api/versions/{version_id}/reviews` | Owning submitter organization and reviewers get run history, newest attempt first. |
-| `GET /api/versions/{version_id}/reviews/{run_id}/progress` | Owning submitter organization and reviewers get the run state, `total_steps`, and ordered stage states. Stages appear when they start. |
+| `GET /api/versions/{version_id}/reviews` | Owning submitter organization and reviewers get run states, newest attempt first. Error text is restricted to reviewers. |
+| `GET /api/versions/{version_id}/reviews/{run_id}/progress` | Owning submitter organization and reviewers get the run state, `total_steps`, and ordered stage states. Stages appear when they start. Error text is restricted to reviewers. |
 | `GET /api/versions/{version_id}/reviews/{run_id}` | Reviewers get the run, captured product and policies, ordered stages, findings, and finding overrides. |
 | `POST /api/versions/{version_id}/reviews` | Reviewer queues a fresh attempt against the current catalog. Takes no body. Returns `202`. |
 
@@ -40,7 +40,7 @@ The `202` body includes `submission_id`, `version_id`, `run_id`, `run_status`, a
 
 ## Reading an execution
 
-Poll the progress URL for `queued`, `running`, `succeeded`, or `failed`. Stage statuses are `running`, `succeeded`, or `failed`. Each stage reports its position, start and completion time, and error if applicable. The execution detail additionally returns `inputs`, structured `result`, and source `evidence`. Evidence is an array of quote and locator pairs, with a page when applicable. Empty arrays indicate a stage had no source quotes to report. An unfinished or failed stage may have a null result.
+Poll the progress URL for `queued`, `running`, `succeeded`, or `failed`. Stage statuses are `running`, `succeeded`, or `failed`. Each stage reports its position and start and completion times. Reviewers also see any recorded error. The execution detail additionally returns `inputs`, structured `result`, and source `evidence`. Evidence is an array of quote and locator pairs, with a page when applicable. Empty arrays indicate a stage had no source quotes to report. An unfinished or failed stage may have a null result.
 
 Positions 1–7 are extraction, policy selection, claims and terms, disclosures, misleading content, findings, and summary. A completed run includes its summary assessment and prioritized finding IDs. Findings link to the stage that recorded them and cite policy codes or product references in the captured revisions. A succeeded run has completed analysis. Approval requires a human decision. See the [automated review stages](review-engine.md#persisted-stages).
 

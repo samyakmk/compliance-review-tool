@@ -1,0 +1,155 @@
+import { Download, ExternalLink, FileText, LocateFixed, X } from 'lucide-react'
+import { useEffect, useRef, useState, type Ref } from 'react'
+import { getAsset, type Evidence, type SubmissionDetail } from '../../api'
+import { RequestError } from '../RequestError'
+import { formatSize } from '../ReviewStatus'
+import { useSession } from '../Session'
+import { evidenceLine, evidencePage, textLines } from './reviewDetails'
+
+const mediaLabels: Record<string, string> = {
+  'text/plain': 'Plain text',
+  'application/pdf': 'PDF',
+  'image/png': 'PNG',
+  'image/jpeg': 'JPEG',
+}
+
+type Preview = { download: string; lines?: string[]; visual?: string; fullText?: string }
+
+export function AssetPreview({ submission, evidence, onClear, onReturn, previewRef, transcript }: {
+  submission: SubmissionDetail
+  evidence?: Evidence
+  onClear?: () => void
+  onReturn?: () => void
+  previewRef?: Ref<HTMLElement>
+  transcript?: Evidence[]
+}) {
+  const { profileId } = useSession()
+  const { version_id: versionId, media_type: mediaType, filename } = submission
+  const [generation, setGeneration] = useState(0)
+  const [asset, setAsset] = useState<Preview>()
+  const [error, setError] = useState<unknown>()
+  const [imageFailed, setImageFailed] = useState(false)
+  const textViewport = useRef<HTMLDivElement>(null)
+  const highlighted = useRef<HTMLDivElement>(null)
+  const pdf = mediaType === 'application/pdf'
+  const image = mediaType === 'image/png' || mediaType === 'image/jpeg'
+  const canEmbedPdf = typeof navigator === 'undefined' || navigator.pdfViewerEnabled !== false
+
+  useEffect(() => {
+    if (!profileId) return
+    const controller = new AbortController()
+    const urls: string[] = []
+    function objectUrl(blob: Blob) {
+      const url = URL.createObjectURL(blob)
+      urls.push(url)
+      return url
+    }
+    async function load(profileId: string) {
+      try {
+        const blob = await getAsset(profileId, versionId, controller.signal)
+        const plain = mediaType === 'text/plain'
+        const lines = plain && blob.size <= 150_000 ? textLines(await blob.text()) : undefined
+        const showLines = lines && lines.length <= 1500
+        const isPdf = pdf && await blob.slice(0, 5).text() === '%PDF-'
+        if (controller.signal.aborted) return
+        setAsset({
+          download: objectUrl(blob),
+          lines: showLines ? lines : undefined,
+          fullText: plain && !showLines ? objectUrl(blob.slice(0, blob.size, 'text/plain;charset=utf-8')) : undefined,
+          visual: isPdf || image ? objectUrl(blob.slice(0, blob.size, mediaType)) : undefined,
+        })
+        setError(undefined)
+        setImageFailed(false)
+      } catch (error) {
+        if (!controller.signal.aborted) setError(error)
+      }
+    }
+    void load(profileId)
+    return () => {
+      controller.abort()
+      urls.forEach((url) => URL.revokeObjectURL(url))
+    }
+  }, [profileId, versionId, mediaType, image, pdf, generation])
+
+  const line = asset?.lines && evidence ? evidenceLine(asset.lines, evidence) : undefined
+  const page = pdf && evidence ? evidencePage(evidence) : undefined
+  const pdfUrl = pdf && asset?.visual ? asset.visual + (page ? '#page=' + page : '') : undefined
+
+  useEffect(() => {
+    const viewport = textViewport.current
+    const row = highlighted.current
+    if (viewport && row) {
+      const offset = row.getBoundingClientRect().top - viewport.getBoundingClientRect().top
+      viewport.scrollTop += offset - viewport.clientHeight / 3
+    }
+  }, [evidence, line])
+
+  return (
+    <section ref={previewRef} tabIndex={-1} className="panel scroll-mt-5 overflow-hidden" aria-labelledby="preview-heading">
+      <header className="panel-header flex-wrap border-b border-line">
+        <span className="panel-icon"><FileText size={19} aria-hidden="true" /></span>
+        <div className="min-w-0 flex-1">
+          <h2 id="preview-heading" className="panel-title">Original asset</h2>
+          <p className="mt-0.5 break-words text-xs text-muted">{filename}</p>
+        </div>
+        {asset && <a className="button button-compact shrink-0" href={asset.download} download={filename}>
+          <Download size={14} aria-hidden="true" /> Download
+        </a>}
+      </header>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-slate-50/70 px-4 py-2.5 text-xs font-bold text-muted">
+        <span>{mediaLabels[mediaType] ?? 'File'} · {formatSize(submission.size_bytes)}</span>
+        {(pdfUrl || asset?.fullText) && <a href={pdfUrl ?? asset?.fullText} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-brand-800 hover:underline">
+          {pdf ? 'Open PDF in new tab' : 'Open text in new tab'} <ExternalLink size={13} aria-hidden="true" />
+        </a>}
+      </div>
+      {evidence && (
+        <div className="flex items-start gap-2 border-b border-brand-100 bg-brand-50 px-4 py-3 text-xs text-brand-950">
+          <LocateFixed size={16} className="shrink-0 text-brand-700" aria-hidden="true" />
+          <div className="min-w-0 flex-1" role="status">
+            <p className="font-extrabold">Selected evidence · {evidence.locator || 'Original asset'}</p>
+            {line === undefined && <p className="mt-1 break-words leading-relaxed">“{evidence.quote}”</p>}
+            {onReturn && <button type="button" onClick={onReturn} className="mt-1.5 rounded font-extrabold text-brand-800 underline-offset-2 hover:underline">Back to evidence</button>}
+          </div>
+          <button type="button" onClick={onClear} aria-label="Clear selected evidence" className="rounded p-0.5 text-brand-800 hover:bg-brand-100">
+            <X size={15} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      <div className="asset-surface">
+        {error !== undefined ? <RequestError error={error} retry={() => setGeneration((count) => count + 1)} />
+          : !asset ? <p className="p-4 text-sm text-muted" role="status">Loading the original asset…</p>
+          : asset.lines ? (
+            <div ref={textViewport} className="asset-paper asset-text" tabIndex={0} aria-label="Original text with line numbers">
+              {asset.lines.map((text, index) => (
+                <div className="asset-line" key={index} ref={index === line ? highlighted : undefined}>
+                  <span className="asset-line-number" aria-hidden="true">{index + 1}</span>
+                  {index === line
+                    ? <mark aria-label={`Selected evidence on line ${index + 1}`} className="asset-line-content asset-line-highlight">{text || ' '}</mark>
+                    : <span className="asset-line-content">{text || ' '}</span>}
+                </div>
+              ))}
+            </div>
+          ) : pdfUrl && canEmbedPdf ? (
+            <iframe key={pdfUrl} className="asset-frame" src={pdfUrl} title={`Original PDF · ${filename}`} />
+          ) : asset.fullText ? (
+            <iframe className="asset-frame" src={asset.fullText} title={`Original text · ${filename}`} />
+          ) : image && asset.visual && !imageFailed ? (
+            <img className="asset-image" src={asset.visual} alt={`Original marketing asset ${filename}`} onError={() => setImageFailed(true)} />
+          ) : <p className="p-4 text-sm leading-6 text-muted">Preview unavailable. Download the original file to inspect its content.</p>}
+      </div>
+      {pdf && !!transcript?.length && (
+        <details className="review-disclosure border-t border-line">
+          <summary>Extracted PDF text</summary>
+          <div className="max-h-52 space-y-3 overflow-auto border-t border-line px-4 py-3" tabIndex={0}>
+            {transcript.map((block, index) => (
+              <div key={index}>
+                <p className="text-xs font-bold text-muted">{block.locator}</p>
+                <p className="mt-1 whitespace-pre-wrap break-words text-sm">{block.quote}</p>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+    </section>
+  )
+}

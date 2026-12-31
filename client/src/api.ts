@@ -68,6 +68,8 @@ export type ReviewAccepted = {
 export type Run = {
   id: string
   attempt: number
+  retry_of_run_id: string | null
+  created_at: string
   status: RunStatus
   started_at: string | null
   finished_at: string | null
@@ -88,10 +90,44 @@ export type Progress = {
   steps: Step[]
 }
 
-type Evidence = { quote: string; locator: string }
+export type Evidence = { quote: string; locator: string; page?: number }
+
+export type PolicySnapshot = {
+  title: string
+  revision: number
+  kind: string
+  requirement: string
+  source: string
+}
+
+type ApprovedCopy = { text: string; condition: string }
+export type ProductSnapshot = {
+  name: string
+  revision: number
+  terms: Record<string, { value: string | number | boolean | (string | number)[]; unit: string }>
+  claims: Record<string, ApprovedCopy>
+  disclosures: Record<string, ApprovedCopy>
+}
+
+type ReviewSummary = {
+  assessment?: 'issues_found' | 'needs_human_review' | 'no_issues_detected'
+  headline?: string
+  prioritized_finding_ids?: string[]
+  reviewer_notes?: string[]
+  unresolved_requirements?: string[]
+  unreadable_pages?: number[]
+}
+
+export type ExecutionStep = Step & {
+  id: string
+  inputs: Record<string, unknown>
+  result: Record<string, unknown> | null
+  evidence: Evidence[]
+}
 export type Finding = {
   id: string
   severity: Severity
+  category: string | null
   title: string
   reasoning: string
   evidence: Evidence[]
@@ -103,10 +139,12 @@ export type Finding = {
 
 export type Execution = {
   run: Run & {
-    summary: { headline?: string; reviewer_notes?: string[] } | null
-    policies: Record<string, { title: string; revision: number }>
+    engine_version: string
+    summary: ReviewSummary | null
+    policies: Record<string, PolicySnapshot>
   }
-  steps: (Step & { result: Record<string, unknown> | null })[]
+  product: ProductSnapshot
+  steps: ExecutionStep[]
   findings: Finding[]
   overrides: { finding_id: string; disposition: 'dismissed' | 'reinstated'; reason: string }[]
 }

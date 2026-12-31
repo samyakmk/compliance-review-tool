@@ -684,6 +684,25 @@ async def test_http_upload_is_atomic_idempotent_and_exposes_scoped_progress(
         assert [run["status"] for run in history] == ["queued", "succeeded"]
         assert all("policies" not in run for run in history)
 
+        rerun_id = UUID(rerun.json()["run_id"])
+        diagnostic = "The model did not return a complete visual transcript."
+        with factory.begin() as session:
+            start_review(session, rerun_id)
+            start_step(session, rerun_id, Stage.EXTRACT_CONTENT, {"filename": "review.txt"})
+            fail_review(session, rerun_id, diagnostic)
+
+        failed_url = rerun.json()["progress_url"]
+        submitter_progress = (await client.get(failed_url, headers=growth)).json()
+        assert submitter_progress["run"]["status"] == "failed"
+        assert submitter_progress["run"]["error"] is None
+        assert submitter_progress["steps"][0]["status"] == "failed"
+        assert submitter_progress["steps"][0]["error"] is None
+        reviewer_progress = (await client.get(failed_url, headers=reviewer)).json()
+        assert reviewer_progress["run"]["error"] == diagnostic
+        assert reviewer_progress["steps"][0]["error"] == diagnostic
+        assert (await client.get(history_url, headers=growth)).json()[0]["error"] is None
+        assert (await client.get(history_url, headers=reviewer)).json()[0]["error"] == diagnostic
+
 
 def test_worker_recovers_interrupted_steps_and_caps_automatic_retries(
     postgres: tuple[sessionmaker[Session], Config], monkeypatch: pytest.MonkeyPatch,
