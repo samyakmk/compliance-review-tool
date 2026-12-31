@@ -43,6 +43,9 @@ class FindingInput:
     evidence: list[Evidence]
     correction: str
     policy_code: str | None = None
+    category: str | None = None
+    uncertainty: str | None = None
+    product_refs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -62,6 +65,34 @@ def queue_review(
     engine_version: str,
 ) -> ReviewRun:
     require_role(actor, Role.REVIEWER)
+    return _queue_review(session, actor, version_id, engine_version=engine_version)
+
+
+def queue_initial_review(
+    session: Session,
+    actor: Principal,
+    version_id: UUID,
+    *,
+    engine_version: str,
+) -> ReviewRun:
+    """Queue the first attempt on a version created by this submitter."""
+    require_role(actor, Role.SUBMITTER)
+    version = get_version(session, actor, version_id)
+    if version.created_by_id != actor.id:
+        raise MissingRecord("Submission version not found.")
+    return _queue_review(
+        session, actor, version_id, engine_version=engine_version, initial_only=True,
+    )
+
+
+def _queue_review(
+    session: Session,
+    actor: Principal,
+    version_id: UUID,
+    *,
+    engine_version: str,
+    initial_only: bool = False,
+) -> ReviewRun:
     if not engine_version.strip() or len(engine_version) > 100:
         raise ValueError("Provide a review engine version of up to 100 characters.")
     version = session.scalar(
@@ -79,6 +110,8 @@ def queue_review(
         .order_by(ReviewRun.attempt.desc())
         .limit(1)
     )
+    if latest is not None and initial_only:
+        raise StateConflict("The first review has already been queued for this version.")
     if latest is not None and latest.status in {RunStatus.QUEUED, RunStatus.RUNNING}:
         raise StateConflict("A review is already open for this version.")
 
@@ -362,6 +395,15 @@ def record_finding(
         not e["quote"].strip() or not e["locator"].strip() for e in finding.evidence
     ):
         raise ValueError("A finding requires a source quote and locator.")
+    if finding.product_refs:
+        approved = session.get_one(ProductRevision, run.product_revision_id)
+        refs = {
+            *(f"term:{key}" for key in approved.terms),
+            *(f"claim:{key}" for key in approved.claims),
+            *(f"disclosure:{key}" for key in approved.disclosures),
+        }
+        if not set(finding.product_refs) <= refs:
+            raise ValueError("Product references must be in this review's captured revision.")
     result = Finding(
         run_id=run_id,
         step_id=step.id,
@@ -371,6 +413,9 @@ def record_finding(
         reasoning=finding.reasoning,
         evidence=finding.evidence,
         correction=finding.correction,
+        category=finding.category,
+        uncertainty=finding.uncertainty,
+        product_refs=list(finding.product_refs),
     )
     session.add(result)
     session.flush()

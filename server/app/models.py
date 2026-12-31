@@ -375,6 +375,9 @@ class Finding(Record, Base):
     reasoning: Mapped[str] = mapped_column(Text)
     evidence: Mapped[list[Evidence]] = mapped_column(JSONB)
     correction: Mapped[str] = mapped_column(Text)
+    category: Mapped[str | None] = mapped_column(String(40))
+    uncertainty: Mapped[str | None] = mapped_column(Text)
+    product_refs: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
 
 
 class Decision(Record, Base):

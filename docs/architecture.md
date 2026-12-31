@@ -4,7 +4,7 @@
 
 React and TypeScript render four routes with fictional examples. Vite proxies relative `/api` requests to FastAPI in development. After the build, FastAPI serves the client and API on one origin, including direct entry to each screen. `GET /api/health` checks that the API process is responding.
 
-Alembic revision `0002_data_layer` adds the PostgreSQL schema after the foundation baseline. The server can persist the full review lifecycle through typed service functions. FastAPI exposes bearer identity and protected asset downloads. The React screens still use demo records, and a later stage will connect them to these services and execute the automated checks.
+Alembic revision `0002_data_layer` adds the PostgreSQL schema after the foundation baseline. The server can persist the full review lifecycle through typed service functions. FastAPI exposes bearer identity and protected asset downloads. The Python submission and revision entry points execute the automated checks. The React screens use demo records pending live workflow integration.
 
 | Directory | Responsibility |
 | --- | --- |
@@ -14,6 +14,7 @@ Alembic revision `0002_data_layer` adds the PostgreSQL schema after the foundati
 | `client/src/styles.css`, `client/tailwind.config.js` | Shared typography, color tokens, panels, controls, and focus states |
 | `server/app/models.py` | SQLAlchemy models, enums, and typed catalog and evidence values |
 | `server/app/catalog.py`, `data.py`, `reviews.py` | Catalog publication, submission and asset access, review execution, and human actions |
+| `server/app/engine/` | Seven-stage automated review and OpenAI integration |
 | `server/app/auth.py`, `api.py` | Bearer authentication, role checks, identity, and protected asset download |
 | `server/app/seed.py` | Fictional catalog and accounts, plus operator token issuance |
 | `server/migrations/` | Alembic configuration and revisions |
@@ -32,7 +33,7 @@ Alembic revision `0002_data_layer` adds the PostgreSQL schema after the foundati
 | Policy revision | Published internal or regulatory rule with category, channel, and organization scope |
 | Review run | One execution of automated checks for a specific asset version |
 | Review step | One check with recorded inputs, results, status, and evidence |
-| Finding | Severity, reasoning, an optional reference to a captured policy, asset evidence, and a suggested correction |
+| Finding | Category, severity, explanation, captured policy or product references, asset evidence, suggested correction, and uncertainty when applicable |
 | Decision | Human approval, request for changes, or escalation for an asset version |
 
 ## Review lifecycle
@@ -52,7 +53,7 @@ Alembic revision `0002_data_layer` adds the PostgreSQL schema after the foundati
 - Each account has one role. Submitters can submit, revise, and access assets and decisions for their own internal team or affiliate. Reviewers can read submissions across organizations, assign reviewers, queue reviews, override findings, and record decisions. Policy administrators publish product and policy revisions. Trusted server worker functions persist automated execution. Access checks run in the server services and the HTTP layer resolves account identity from the database on every authenticated request.
 - Local operators issue opaque bearer tokens with `npm run db:token`. PostgreSQL stores their digests. Rotation and account deactivation revoke access. Demo accounts are seeded without credentials. Use HTTPS for bearer credentials in deployment.
 
-See the [fictional compliance assumptions](fictional-compliance.md) for seeded terms and rule scope.
+See the [review engine interfaces](review-engine.md) and the [fictional compliance assumptions](fictional-compliance.md) for seeded terms and rule scope.
 
 ## Implementation conventions
 

@@ -12,10 +12,12 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
+from review_examples import asset as review_asset_fixture
 from sqlalchemy import create_engine, delete, func, inspect, select, text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
+from test_review_engine import ScriptedModel, coverage, proposal
 
 from app.auth import (
     AccessDenied,
@@ -36,6 +38,8 @@ from app.data import (
     read_asset,
     revise_submission,
 )
+from app.engine.types import ENGINE_VERSION
+from app.engine.worker import execute_review, revise_for_review, submit_for_review
 from app.main import create_app
 from app.models import (
     Account,
@@ -65,6 +69,7 @@ from app.reviews import (
     list_decisions,
     list_reviews,
     override_finding,
+    queue_initial_review,
     queue_review,
     read_review,
     record_decision,
@@ -462,3 +467,68 @@ def test_concurrent_revisions_and_review_queue(
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(revise, range(2))) == [2, 3]
         assert set(pool.map(queue, range(2))) == {1, None}
+
+
+def test_engine_runs_on_submission_and_revision_preserving_attempt_history(
+    postgres: tuple[sessionmaker[Session], Config],
+) -> None:
+    factory, _ = postgres
+    model = ScriptedModel({
+        "issues": [proposal(block="0-L2", quote="Guaranteed approval.")],
+        "policy_assessments": [
+            coverage("CLM-02", "issue", block="0-L2", quote="Guaranteed approval."),
+            coverage("PL-01", "issue", block="0-L2", quote="Borrow up to $70,000"),
+            coverage("DSC-01"),
+        ],
+        "disclosure_assessments": [coverage("eligibility", "uncertain"), coverage(
+            "rate-qualification",
+        )],
+    })
+    with factory.begin() as session:
+        seed_reference_data(session)
+        submitter, _ = _login(session, GROWTH)
+        reviewer, _ = _login(session, REVIEWER)
+        loan, _ = next(
+            pair for pair in current_products(session) if pair[0].category == Category.PERSONAL_LOAN
+        )
+
+    fixture = review_asset_fixture("instruction-in-asset.txt")
+    uploaded = Upload(fixture.filename, fixture.media_type, fixture.content)
+    submitted = submit_for_review(factory, submitter, loan.id, CAMPAIGN, uploaded, model=model)
+    assert submitted.run_status is RunStatus.SUCCEEDED
+
+    with factory.begin() as session:
+        details = read_review(session, reviewer, submitted.version_id, submitted.run_id)
+        assert details.run.engine_version == ENGINE_VERSION
+        assert details.run.requested_by_id == submitter.id
+        assert all(step.status is StepStatus.SUCCEEDED for step in details.steps)
+        assert [step.position for step in details.steps] == list(Stage)
+        assert len(details.findings) == 2
+        assert all(finding.category and finding.evidence for finding in details.findings)
+        assert any("term:principal_max" in issue.product_refs for issue in details.findings)
+        assert details.run.summary
+        assert details.run.summary["prioritized_finding_ids"] == [
+            str(finding.id) for finding in details.findings
+        ]
+        assert list_decisions(session, reviewer, submitted.version_id) == []
+        with pytest.raises(StateConflict, match="first review has already been queued"):
+            queue_initial_review(session, submitter, submitted.version_id, engine_version="test")
+
+    with pytest.raises(StateConflict, match="while the review is succeeded"):
+        execute_review(factory, submitted.run_id, model=model)
+
+    invalid = revise_for_review(
+        factory, submitter, submitted.submission_id, CAMPAIGN,
+        Upload("broken.pdf", "application/pdf", b"not a PDF"), model=model,
+    )
+    assert invalid.run_status is RunStatus.FAILED
+    with factory.begin() as session:
+        failed = read_review(session, reviewer, invalid.version_id, invalid.run_id)
+        assert len(failed.steps) == 1
+        assert failed.steps[0].status is StepStatus.FAILED
+        assert failed.run.error and "extraction_failed" in failed.run.error
+        assert failed.run.summary is None
+        assert not failed.findings
+        assert read_review(session, reviewer, submitted.version_id, submitted.run_id).findings
+        retry = queue_review(session, reviewer, invalid.version_id, engine_version=ENGINE_VERSION)
+        assert retry.attempt == 2

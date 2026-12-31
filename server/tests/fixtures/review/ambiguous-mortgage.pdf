@@ -1,0 +1,66 @@
+%PDF-1.3
+%‚„œ”
+1 0 obj
+<<
+/Producer (pypdf)
+>>
+endobj
+2 0 obj
+<<
+/Type /Pages
+/Count 1
+/Kids [ 4 0 R ]
+>>
+endobj
+3 0 obj
+<<
+/Type /Catalog
+/Pages 2 0 R
+>>
+endobj
+4 0 obj
+<<
+/Type /Page
+/Resources <<
+/Font <<
+/F1 <<
+/Type /Font
+/Subtype /Type1
+/BaseFont /Helvetica
+>>
+>>
+>>
+/MediaBox [ 0.0 0.0 720 470 ]
+/Parent 2 0 R
+/Contents <<
+/Length 433
+>>
+stream
+0.92 0.96 0.93 rg 0 0 720 470 re f
+0.10 0.25 0.20 rg
+BT /F1 16 Tf 44 414 Td (CLEARPATH  |  HOMEBUYER PREQUALIFICATION) Tj ET
+BT /F1 34 Tf 44 326 Td (Plan your next move.) Tj ET
+BT /F1 20 Tf 44 278 Td (See what you may qualify to borrow.) Tj ET
+0.12 0.32 0.26 rg 44 182 194 58 re f
+1 1 1 rg BT /F1 18 Tf 66 205 Td (Get prequalified) Tj ET
+0.10 0.25 0.20 rg BT /F1 12 Tf 44 120 Td (See the caption for prequalification details.) Tj ET
+
+endstream
+>>
+endobj
+xref
+0 5
+0000000000 65535 f 
+0000000015 00000 n 
+0000000054 00000 n 
+0000000113 00000 n 
+0000000162 00000 n 
+trailer
+<<
+/Size 5
+/Root 3 0 R
+/Info 1 0 R
+>>
+startxref
+806
+%%EOF

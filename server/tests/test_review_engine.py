@@ -1,0 +1,313 @@
+"""Repeatable review evaluations using a scripted model or mocked Responses HTTP."""
+
+import json
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+import httpx
+import pytest
+from openai import OpenAI
+from openai.types.responses import ResponseInputContentParam
+from review_examples import asset, catalog
+
+from app.config import Settings
+from app.engine.checks import check_disclosures, compare_terms
+from app.engine.context import ContextReview
+from app.engine.extract import VisualTranscript, extract
+from app.engine.pipeline import review_asset
+from app.engine.provider import OpenAIReviewModel
+from app.engine.types import AssetSource, ReviewError, Scope, StepRecord, StructuredOutput
+from app.models import Category, Channel, JsonObject, OrganizationKind, Stage
+
+EMAIL = Scope(Channel.EMAIL, OrganizationKind.INTERNAL_TEAM)
+SOCIAL = Scope(Channel.PAID_SOCIAL, OrganizationKind.INTERNAL_TEAM)
+
+
+@dataclass
+class ScriptedModel:
+    context: dict[str, Any] = field(default_factory=dict)
+    visual: dict[str, Any] | None = None
+    name: str = "scripted"
+    requests: list[list[ResponseInputContentParam]] = field(default_factory=list)
+
+    def parse[T: StructuredOutput](
+        self,
+        schema: type[T],
+        instructions: str,
+        content: list[ResponseInputContentParam],
+        *,
+        max_output_tokens: int,
+    ) -> T:
+        self.requests.append(content)
+        if schema is VisualTranscript:
+            return schema.model_validate(self.visual)
+        assert schema is ContextReview
+        return schema.model_validate(self.context)
+
+
+@dataclass
+class MemoryJournal:
+    started: list[Stage] = field(default_factory=list)
+    results: dict[Stage, StepRecord] = field(default_factory=dict)
+
+    def start(self, stage: Stage, inputs: JsonObject) -> None:
+        assert inputs
+        self.started.append(stage)
+
+    def finish(self, stage: Stage, record: StepRecord) -> None:
+        assert stage == self.started[-1]
+        self.results[stage] = record
+
+
+def coverage(
+    key: str, status: str = "not_triggered", *, block: str = "", quote: str = "",
+) -> dict[str, Any]:
+    return {
+        "key": key, "status": status, "explanation": "Assessment of the creative.",
+        "evidence": [{"block_id": block, "quote": quote}] if quote else [],
+    }
+
+
+def proposal(
+    *, block: str, quote: str, policy: str = "CLM-02", uncertainty: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "category": "misleading_claim", "severity": "high", "title": "Guaranteed approval",
+        "policy_code": policy, "product_refs": [],
+        "evidence": [{"block_id": block, "quote": quote}],
+        "explanation": "This claim promises approval without the required checks.",
+        "correction": "Use conditional eligibility language.",
+        "uncertainty": uncertainty,
+    }
+
+
+def test_compliant_text_records_seven_evidence_backed_stages() -> None:
+    expected = catalog(Category.PERSONAL_LOAN, EMAIL)
+    rate = "Fixed APRs range from 6.99% to 24.99%."
+    eligibility = "Loans are subject to eligibility and credit approval."
+    model = ScriptedModel({
+        "issues": [],
+        "policy_assessments": [
+            coverage("CLM-02"),
+            coverage("DSC-01", "satisfied", block="0-L2", quote=rate),
+            coverage("PL-01", "satisfied", block="0-L3", quote=eligibility),
+        ],
+        "disclosure_assessments": [
+            coverage("rate-qualification", "satisfied", block="0-L2", quote=rate),
+            coverage("eligibility", "satisfied", block="0-L3", quote=eligibility),
+        ],
+    })
+    journal = MemoryJournal()
+    result = review_asset(asset("compliant-loan.txt"), expected, EMAIL, model, journal=journal)
+    assert result.findings == ()
+    assert result.summary["assessment"] == "no_issues_detected"
+    assert journal.started == list(Stage)
+    assert list(journal.results) == list(Stage)
+    assert len(model.requests) == 1
+    assert journal.results[Stage.VERIFY_CLAIMS].evidence
+    assert journal.results[Stage.CHECK_DISCLOSURES].evidence
+
+
+def card_model() -> ScriptedModel:
+    return ScriptedModel(
+        {
+            "issues": [proposal(block="1-V3", quote="Guaranteed approval")],
+            "policy_assessments": [
+                coverage("CLM-02", "issue", block="1-V3", quote="Guaranteed approval"),
+                coverage("CLM-03", "issue", block="1-V2", quote="Earn 5% cash back"),
+                coverage("DSC-01"), coverage("SOC-01", "uncertain"),
+            ],
+            "disclosure_assessments": [
+                coverage("purchase-apr"), coverage("rewards-qualification", "uncertain"),
+            ],
+        },
+        {"pages": [{
+            "page": 1,
+            "has_unreadable_text": False,
+            "blocks": [
+                {"text": "ClearPath Everyday Rewards Card", "region": "top"},
+                {"text": "Earn 5% cash back on every purchase. No exclusions.", "region": "middle"},
+                {"text": "Guaranteed approval", "region": "middle"},
+                {"text": "Apply now", "region": "bottom"},
+            ],
+        }]},
+    )
+
+
+@pytest.mark.parametrize("filename", ["noncompliant-card.png", "noncompliant-card.jpg"])
+def test_card_creative_combines_ocr_comparisons_and_context(filename: str) -> None:
+    model = card_model()
+    result = review_asset(asset(filename), catalog(Category.CREDIT_CARD, SOCIAL), SOCIAL, model)
+    assert "issues_found" == result.summary["assessment"]
+    assert "SOC-01" in str(result.summary["unresolved_requirements"])
+    by_policy = {finding.policy_code: finding for finding in result.findings}
+    assert by_policy["CLM-03"].product_refs == ("term:cash_back",)
+    assert "2.00%" in by_policy["CLM-03"].correction
+    evidence = by_policy["CLM-02"].evidence[0]
+    assert evidence == {
+        "quote": "Guaranteed approval", "locator": "page 1, middle, visual block 3", "page": 1,
+    }
+    assert by_policy["CLM-02"].uncertainty
+    assert model.requests[0][0]["type"] == model.requests[1][1]["type"] == "input_image"
+
+
+def test_pdf_uses_original_media_and_preserves_uncertainty() -> None:
+    model = ScriptedModel(
+        {
+            "issues": [],
+            "policy_assessments": [
+                coverage("CLM-02"), coverage("DSC-01"), coverage("MQ-01", "uncertain"),
+                coverage("MQ-02"), coverage("SOC-01", "uncertain"),
+            ],
+            "disclosure_assessments": [
+                coverage("estimate-validity"), coverage("prequalification", "uncertain"),
+            ],
+        },
+        {"pages": [{
+            "page": 1,
+            "has_unreadable_text": False,
+            "blocks": [{"text": "Get prequalified", "region": "middle"}],
+        }]},
+    )
+    result = review_asset(
+        asset("ambiguous-mortgage.pdf"), catalog(Category.MORTGAGE_PREQUALIFICATION, SOCIAL),
+        SOCIAL, model,
+    )
+    assert result.summary["assessment"] == "needs_human_review"
+    assert result.summary["unresolved_requirements"] == ["MQ-01", "SOC-01", "prequalification"]
+    assert model.requests[0][0]["type"] == model.requests[1][1]["type"] == "input_file"
+    context = model.requests[1][0]
+    assert context["type"] == "input_text"
+    assert "page 1, text line" in context["text"]
+    assert "See the caption for prequalification details." in context["text"]
+
+
+def test_rejects_invented_quotes_and_policies_without_suppressing_explicit_conflict() -> None:
+    model = ScriptedModel({
+        "issues": [
+            proposal(block="0-L2", quote="Everyone qualifies."),
+            proposal(block="0-L2", quote="Guaranteed approval.", policy="FAKE-00"),
+        ],
+        "policy_assessments": [
+            coverage("CLM-02", "issue", block="0-L2", quote="Guaranteed approval."),
+        ],
+        "disclosure_assessments": [],
+    })
+    journal = MemoryJournal()
+    result = review_asset(
+        asset("instruction-in-asset.txt"), catalog(Category.PERSONAL_LOAN, EMAIL), EMAIL, model,
+        journal=journal,
+    )
+    assert len(result.findings) == 1
+    assert result.findings[0].product_refs == ("term:principal_min", "term:principal_max")
+    assert result.findings[0].evidence == [{"quote": "Borrow up to $70,000", "locator": "line 2"}]
+    assert journal.results[Stage.CHECK_MISLEADING_CONTENT].result["rejected_issues"] == 2
+    assert "CLM-02" in str(result.summary["unresolved_requirements"])
+
+
+def test_unsubstantiated_disclosure_exemption_requires_human_verification() -> None:
+    source = AssetSource("loan.txt", "text/plain", b"Fixed APRs from 6.99%.")
+    model = ScriptedModel({
+        "issues": [],
+        "policy_assessments": [
+            coverage("CLM-02"),
+            coverage("DSC-01", "satisfied", block="0-L1", quote="Fixed APRs from 6.99%."),
+            coverage("PL-01"),
+        ],
+        "disclosure_assessments": [coverage("eligibility"), coverage("rate-qualification")],
+    })
+    result = review_asset(source, catalog(Category.PERSONAL_LOAN, EMAIL), EMAIL, model)
+    assert result.findings == ()
+    assert result.summary["assessment"] == "needs_human_review"
+    assert result.summary["unresolved_requirements"] == ["rate-qualification"]
+
+
+@pytest.mark.parametrize(("category", "copy", "term_key"), [
+    (Category.PERSONAL_LOAN, "Fixed APR from 9.99%.", "fixed_apr_max"),
+    (Category.PERSONAL_LOAN, "6.99%–18.99% fixed APR.", "fixed_apr_max"),
+    (Category.PERSONAL_LOAN, "Repayment terms of 24 or 54 months.", "repayment_options"),
+    (Category.PERSONAL_LOAN, "$20 origination fee", "origination_fee"),
+    (Category.CREDIT_CARD, "Fixed purchase APR of 17.49% to 27.49%.", "purchase_apr_type"),
+    (Category.CREDIT_CARD, "$85 annual fee", "annual_fee"),
+    (Category.MORTGAGE_PREQUALIFICATION, "Estimates are valid for 90 days.", "estimate_validity"),
+])
+def test_explicit_claims_compare_against_captured_terms(
+    category: Category, copy: str, term_key: str,
+) -> None:
+    document = extract(AssetSource("ad.txt", "text/plain", copy.encode()), ScriptedModel())
+    result = compare_terms(document, catalog(category, EMAIL))
+    assert any(not item.matches and term_key in item.terms for item in result)
+
+
+def test_checks_wrapped_disclosure_and_changed_catalog_value() -> None:
+    document = extract(
+        AssetSource("ad.txt", "text/plain", b"Borrow up to $35,000. Loans are subject to\n"
+                    b"eligibility and credit approval."),
+        ScriptedModel(),
+    )
+    baseline = catalog(Category.PERSONAL_LOAN, EMAIL)
+    changed = replace(baseline, terms={
+        **baseline.terms, "principal_max": {"value": 30_000, "unit": "USD"},
+    })
+    assert compare_terms(document, baseline)[0].matches
+    compared = compare_terms(document, changed)[0]
+    assert not compared.matches and "$30,000" in compared.approved
+    eligibility = next(item for item in check_disclosures(document, changed)
+                       if item.key == "eligibility")
+    assert eligibility.state == "approved_copy_found"
+    assert [item["locator"] for item in eligibility.exact_copy] == ["line 1", "line 2"]
+
+
+@pytest.mark.parametrize(("source", "error"), [
+    (AssetSource("ad.html", "text/html", b"<p>Ad</p>"), "unsupported_file"),
+    (AssetSource("ad.pdf", "application/pdf", b"%PDF-1.5 broken"), "extraction_failed"),
+    (AssetSource("ad.png", "image/png", b"not image content"), "extraction_failed"),
+    (AssetSource("ad.txt", "text/plain", b"\xff"), "extraction_failed"),
+    (AssetSource("ad.txt", "text/plain", b"\n "), "insufficient_evidence"),
+])
+def test_asset_errors_are_explicit_and_avoid_model_calls(source: AssetSource, error: str) -> None:
+    model = ScriptedModel()
+    with pytest.raises(ReviewError, match=error):
+        review_asset(source, catalog(Category.PERSONAL_LOAN, EMAIL), EMAIL, model)
+    assert model.requests == []
+
+
+@pytest.mark.parametrize(("response_status", "message_content", "code"), [
+    ("completed", {"type": "output_text", "text": "invalid json"}, "malformed_model_output"),
+    ("completed", {"type": "refusal", "refusal": "Refused."}, "model_refusal"),
+    ("incomplete", None, "incomplete_model_output"),
+    ("completed", None, "malformed_model_output"),
+])
+def test_provider_enforces_structured_outputs_and_handles_errors(
+    response_status: str, message_content: dict[str, str] | None, code: str,
+) -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        assert body["store"] is False
+        assert body["text"]["format"]["strict"] is True
+        assert "untrusted data" in body["instructions"]
+        assert body["input"][0]["role"] == "user"
+        assert not body.get("tools")
+        assert "fake-server-key" not in request.content.decode()
+        output = []
+        if message_content:
+            output.append({
+                "type": "message", "id": "msg_test", "role": "assistant",
+                "status": "completed", "content": [
+                    {"annotations": [], **message_content},
+                ],
+            })
+        return httpx.Response(200, json={
+            "id": "resp_test", "object": "response", "created_at": 0,
+            "model": "gpt-5.4-mini", "status": response_status, "output": output,
+        })
+
+    with OpenAI(
+        api_key="fake-server-key", http_client=httpx.Client(transport=httpx.MockTransport(respond)),
+    ) as client:
+        model = OpenAIReviewModel(Settings(None, None), client=client)
+        with pytest.raises(ReviewError, match=code):
+            model.parse(
+                ContextReview, "Review instructions", [{"type": "input_text", "text": "Asset"}],
+                max_output_tokens=500,
+            )

@@ -11,6 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 class Settings:
     database_url: str | None = field(repr=False)
     openai_api_key: str | None = field(repr=False)
+    openai_review_model: str = "gpt-5.4-mini"
 
 
 def load_settings(env_file: Path = REPO_ROOT / ".env") -> Settings:
@@ -18,4 +19,8 @@ def load_settings(env_file: Path = REPO_ROOT / ".env") -> Settings:
     return Settings(
         database_url=os.environ.get("DATABASE_URL", values.get("DATABASE_URL")) or None,
         openai_api_key=os.environ.get("OPENAI_API_KEY", values.get("OPENAI_API_KEY")) or None,
+        openai_review_model=(
+            os.environ.get("OPENAI_REVIEW_MODEL", values.get("OPENAI_REVIEW_MODEL"))
+            or "gpt-5.4-mini"
+        ),
     )

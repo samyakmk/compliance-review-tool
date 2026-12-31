@@ -1,0 +1,58 @@
+# Automated review engine
+
+ClearPath runs a seven-stage review of one immutable marketing asset version against the product revision and scoped policy revisions captured when the run was queued. The run provides evidence and corrections for the human reviewer. Approval, change requests, and escalation remain human decisions.
+
+## Server interfaces
+
+| Python interface | Behavior |
+| --- | --- |
+| `app.engine.worker.submit_for_review(factory, actor, product_id, campaign, upload, *, due_on=None, model=None)` | Create the submission, asset version, and first queued run in one transaction. Execute after commit and return `SubmittedReview(submission_id, version_id, run_id, run_status)`. |
+| `app.engine.worker.revise_for_review(factory, actor, submission_id, campaign, upload, *, model=None)` | Add a version and run its first review. The original version retains its review history. |
+| `app.reviews.queue_review(session, reviewer, version_id, engine_version=ENGINE_VERSION)` | Queue a reviewer-requested run for an existing version against the catalog current at queue time. Commit before dispatch. |
+| `app.engine.worker.execute_review(factory, run_id, *, model=None)` | Claim a committed queued run and return its terminal `RunStatus`. Duplicate claims raise `StateConflict`. |
+| `app.reviews.read_review(session, reviewer, version_id, run_id)` | Return the captured product, policy snapshot on the run, steps, findings, and overrides for the selected version. |
+| `app.engine.pipeline.review_asset(asset, catalog, scope, model, *, journal=None)` | Run the same pipeline without a database. Returns ordered findings and a summary. An execution error raises `ReviewError`. |
+
+Use the submit and revise entry points to run reviews synchronously in a trusted server process. For a future asynchronous handler, write the asset version and call `queue_initial_review` within one transaction, then dispatch the committed run ID to `execute_review`. The current React screens use fictional demo records.
+
+Use the existing server settings for `OPENAI_API_KEY` and the optional `OPENAI_REVIEW_MODEL`. The default is `gpt-5.4-mini`. Choose a model supporting the Responses API, structured outputs, and image input. Run the migration before using the engine on an existing database. [OpenAI model capabilities](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
+
+```sh
+npm run db -- upgrade head
+node scripts/python.mjs -m app.engine.worker <queued-run-id>
+```
+
+## Persisted stages
+
+| Stage | Result and evidence |
+| --- | --- |
+| 1. Extract content | Validate the declared media type against the bytes. Record line locators for UTF-8 and native PDF text, visual transcript blocks with page and approximate region, and unreadable pages. |
+| 2. Identify policies | Check the captured category, channel, and organization scope. Record rule candidates and source cues for known conditional requirements. |
+| 3. Verify claims and terms | Compare explicit borrowing amounts, APRs, rate type, repayment options, named fees, rewards rates, and estimate validity with captured values and units. Record observed and approved values and contextual coverage still to be checked. |
+| 4. Check disclosures | Record claim triggers and text that matches approved disclosures, ignoring case and punctuation around words. Paraphrases, omission, placement, and legibility require contextual verification. |
+| 5. Review contextual and misleading claims | Assess all captured policies and disclosures. Evaluate ambiguity, visual prominence, missing or misleading qualifications, and claims outside the deterministic patterns. Record accepted assessments and counts of output with unusable references. |
+| 6. Generate findings | Combine deterministic conflicts with evidence-backed model findings, deduplicate repeated findings, and persist them in priority order. |
+| 7. Summarize | Record severity counts, ordered finding IDs, unresolved requirements, unreadable pages, and reviewer notes. |
+
+Stage starts and completions have separate transactions. The worker holds no database transaction during model calls. Findings and Stage 6 commit together. The Stage 7 result, run summary, terminal status, and completion audit event commit together.
+
+A finding stores `category`, `severity`, `title`, `reasoning` (the explanation), `correction`, `evidence`, and optional `uncertainty`. Its rule is identified by `policy_code` in the run snapshot, `product_refs` in the captured product revision, or both. Product references use `term:<key>`, `claim:<key>`, and `disclosure:<key>`. Each evidence item contains `quote` and `locator`, with a one-based `page` for visual assets and PDFs. A disclosure omission cites the triggering claim and explains the search for qualifying copy. Open the original asset through the existing version-scoped download endpoint to verify its presentation.
+
+Run status `succeeded` means the engine completed. The summary assessment is `no_issues_detected`, `needs_human_review`, or `issues_found`. `unresolved_requirements` and `reviewer_notes` can accompany findings. Findings created before migration `0003_review_findings` can have null category and uncertainty and empty product references.
+
+## Supported inputs and failure behavior
+
+Use `text/plain` (UTF-8), `application/pdf`, `image/png`, or `image/jpeg`. The upload limit is 5 MiB. The engine accepts up to 12 PDF pages, 25 megapixels for a single-frame image, 500 extracted blocks, and 35,000 extracted characters across all sources. Plain text is decoded locally. Images and PDFs are sent inline to OpenAI for transcription and again for visual context. PDFs also supply a locally extracted text layer. Visual block locators are approximate and OCR quotes should be checked against the source. Plain text supports reading order. Placement that depends on missing layout, caption, or link destinations requires reviewer verification. [OpenAI file inputs](https://developers.openai.com/api/docs/guides/file-inputs)
+
+The OpenAI adapter uses `responses.parse` with strict schemas, trusted instructions separate from upload data, no callable tools, and `store=False`. The service never opens asset URLs. Credentials stay in server configuration. The server validates every proposed quote against the cited extracted block and checks all referenced keys against the captured catalog. A rejected proposal or an invalid assessment leaves review work visible in the summary. These checks establish quote and rule provenance. The reviewer verifies semantic interpretation and visual transcription. [OpenAI structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+
+Unsupported formats, corrupt or encrypted inputs, unreadable assets, provider failures, refusals, and malformed structured responses produce a failed run and a reviewer-safe error. The active stage is marked failed and earlier completed stages stay available. An already queued run can be dispatched by ID. If a worker process stops while a run is marked running, an operator can confirm the worker has stopped, call the existing `fail_review` service, and let a reviewer queue another attempt.
+
+## Verification
+
+```sh
+npm run check
+CLEARPATH_LIVE_OPENAI=1 node scripts/python.mjs -m pytest -s tests/test_review_live.py
+```
+
+The default suite mocks the model and tests supported formats, the seven-stage sequence, validation of findings and evidence, failure states, and the submission/revision lifecycle on disposable PostgreSQL schemas when configured. The opt-in live suite sends fictional text, image, and PDF fixtures only. It checks an issue-free loan example, a card with an incorrect rewards rate and approval guarantee, a mortgage creative whose caption evidence is absent, and a loan ad containing an embedded instruction to mark it compliant. Live assertions check outcomes and cited evidence. Finding wording and counts can vary by model run.

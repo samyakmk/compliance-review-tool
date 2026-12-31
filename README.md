@@ -1,6 +1,6 @@
 # ClearPath
 
-ClearPath helps financial marketing and compliance teams review marketing assets against approved claims, disclosures, and policy requirements. It includes a PostgreSQL data layer and a navigable submission portal, queue, review workspace, and policy library. The client screens use fictional examples while the automated review engine and live workflows are being built.
+ClearPath helps financial marketing and compliance teams review marketing assets against approved claims, disclosures, and policy requirements. It includes a PostgreSQL data layer and a navigable submission portal, queue, review workspace, and policy library. The Python review engine runs seven evidence-backed checks on submissions and revisions. The client screens use fictional examples pending live workflow integration.
 
 ## Local development
 
@@ -48,4 +48,4 @@ unset clearpath_token
 
 Set `CLEARPATH_TEST_DATABASE_URL` to a PostgreSQL test database where your role can create schemas. Each integration test creates and drops its own disposable schema and runs the migrations in it. Both `npm run db:test` and `npm run check` include these tests when the variable is set. The demo screens, health endpoint, and other tests work without PostgreSQL or OpenAI credentials.
 
-See the [architecture](docs/architecture.md), [fictional compliance assumptions](docs/fictional-compliance.md), and [build plan](docs/build-plan.md).
+See the [review engine interfaces](docs/review-engine.md), [architecture](docs/architecture.md), [fictional compliance assumptions](docs/fictional-compliance.md), and [build plan](docs/build-plan.md).
