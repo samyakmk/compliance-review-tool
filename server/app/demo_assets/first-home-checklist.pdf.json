@@ -1,425 +1,204 @@
 {
   "sha256": "54007fe863513fcf58bc60cbbd844ca8571f313e5b8c5ae37d7b8ba1b1524356",
-  "policy_codes": [
-    "AFF-01",
-    "CLM-02",
-    "DSC-01",
-    "MQ-01",
-    "MQ-02"
-  ],
-  "captures": [
-    {
-      "catalog_sha256": "cba5da6a1e23bbfaa440b28a882c5a29998b5931b30137cce842ed36d2784e74",
-      "model": "gpt-5.4-mini",
-      "elapsed_seconds": 8.929,
-      "responses": {
-        "VisualTranscript": {
-          "pages": [
-            {
-              "page": 1,
-              "blocks": [
-                {
-                  "text": "Northline Media",
-                  "region": "top"
-                },
-                {
-                  "text": "FIRST-TIME HOMEBUYER GUIDE",
-                  "region": "top"
-                },
-                {
-                  "text": "From browsing\nto buying.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Get an estimate of how much you\nmay qualify to borrow.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Get prequalified",
-                  "region": "middle"
-                },
-                {
-                  "text": "Start with a first-home checklist.",
-                  "region": "middle"
-                },
-                {
-                  "text": "1\nList your priorities\nPick the neighborhoods and home features that matter most.",
-                  "region": "middle"
-                },
-                {
-                  "text": "2\nPrice the move\nSet aside funds for the move and everyday expenses.",
-                  "region": "middle"
-                },
-                {
-                  "text": "3\nPlan a tour\nBring your questions and a short list of must-haves.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Northline Media · Homebuyer resources",
-                  "region": "bottom"
-                }
-              ],
-              "has_unreadable_text": false
-            }
-          ]
-        },
-        "ContextReview": {
-          "issues": [
-            {
-              "category": "disclosure",
-              "severity": "high",
-              "title": "Missing prequalification disclosure near invitation to prequalify",
-              "policy_code": "MQ-01",
-              "product_refs": [
-                "disclosure:prequalification",
-                "claim:estimate"
-              ],
-              "evidence": [
-                {
-                  "block_id": "1-V4",
-                  "quote": "Get an estimate of how much you may qualify to borrow."
-                },
-                {
-                  "block_id": "1-V5",
-                  "quote": "Get prequalified"
-                }
-              ],
-              "explanation": "The creative invites users to prequalify and describes the offer as an estimate, which triggers the required prequalification disclosure. The approved disclosure must state that prequalification is an estimate and does not guarantee loan approval or lock a rate, with final terms depending on a full application and underwriting. No such disclosure appears in the visible asset near the call to action.",
-              "correction": "Add the approved prequalification disclosure near the 'Get prequalified' CTA, for example: 'Prequalification is an estimate and does not guarantee loan approval or lock a rate. Final terms depend on a full application and underwriting.'",
-              "uncertainty": null
-            },
-            {
-              "category": "misleading_claim",
-              "severity": "medium",
-              "title": "Prequalification invitation lacks required estimate framing if used as a standalone CTA",
-              "policy_code": "MQ-01",
-              "product_refs": [
-                "claim:estimate",
-                "disclosure:prequalification"
-              ],
-              "evidence": [
-                {
-                  "block_id": "1-V5",
-                  "quote": "Get prequalified"
-                },
-                {
-                  "block_id": "1-V4",
-                  "quote": "Get an estimate of how much you may qualify to borrow."
-                }
-              ],
-              "explanation": "The CTA says 'Get prequalified' while the body copy frames the offer as an estimate. Under the mortgage prequalification policy, the invitation should describe prequalification as an estimate and include the approved statement about approval, rate lock, and underwriting near the invitation. Because the approved disclosure is absent, the CTA can imply a stronger approval step than supported.",
-              "correction": "Pair the CTA with the approved estimate/disclosure language and avoid implying approval, for example by adding the prequalification disclosure directly beside the button.",
-              "uncertainty": null
-            },
-            {
-              "category": "presentation",
-              "severity": "low",
-              "title": "Affiliate relationship disclosure not present before or beside the first CTA",
-              "policy_code": "AFF-01",
-              "product_refs": [],
-              "evidence": [
-                {
-                  "block_id": "1-V5",
-                  "quote": "Get prequalified"
-                }
-              ],
-              "explanation": "This is an affiliate placement, so the paid relationship disclosure must appear before or beside the first call to action. The visible page contains branding and a CTA, but no affiliate relationship disclosure is shown in the readable asset.",
-              "correction": "Add a clear affiliate disclosure before or immediately beside the 'Get prequalified' button stating the paid relationship with ClearPath.",
-              "uncertainty": "The asset shows only the visible page image and no separate text layer; absence is based on the rendered page content provided."
-            }
-          ],
-          "policy_assessments": [
-            {
-              "key": "CLM-02",
-              "status": "not_triggered",
-              "explanation": "The asset does not make a guaranteed approval or unconditional eligibility claim. It only says the user may qualify to borrow and invites prequalification.",
-              "evidence": [
-                {
-                  "block_id": "1-V4",
-                  "quote": "Get an estimate of how much you may qualify to borrow."
-                },
-                {
-                  "block_id": "1-V5",
-                  "quote": "Get prequalified"
-                }
-              ]
-            },
-            {
-              "key": "DSC-01",
-              "status": "not_triggered",
-              "explanation": "There is no numerical APR claim in the creative, so the APR disclosure policy is not triggered.",
-              "evidence": [
-                {
-                  "block_id": "1-V4",
-                  "quote": "Get an estimate of how much you may qualify to borrow."
-                }
-              ]
-            },
-            {
-              "key": "MQ-01",
-              "status": "issue",
-              "explanation": "The page invites users to prequalify and describes the offer as an estimate, but the required prequalification disclosure about approval, rate lock, and underwriting is not visible near the CTA.",
-              "evidence": [
-                {
-                  "block_id": "1-V4",
-                  "quote": "Get an estimate of how much you may qualify to borrow."
-                },
-                {
-                  "block_id": "1-V5",
-                  "quote": "Get prequalified"
-                }
-              ]
-            },
-            {
-              "key": "MQ-02",
-              "status": "not_triggered",
-              "explanation": "The creative does not mention soft credit inquiries, hard inquiries, or effects on credit, so this policy is not triggered.",
-              "evidence": [
-                {
-                  "block_id": "1-V4",
-                  "quote": "Get an estimate of how much you may qualify to borrow."
-                }
-              ]
-            },
-            {
-              "key": "AFF-01",
-              "status": "issue",
-              "explanation": "The asset is an affiliate placement, but no paid relationship disclosure is visible before or beside the first call to action.",
-              "evidence": [
-                {
-                  "block_id": "1-V5",
-                  "quote": "Get prequalified"
-                }
-              ]
-            }
-          ],
-          "disclosure_assessments": [
-            {
-              "key": "prequalification",
-              "status": "issue",
-              "explanation": "The asset invites users to prequalify and says they may qualify to borrow, which triggers the required prequalification disclosure. The approved disclosure is not visible in the supplied page image.",
-              "evidence": [
-                {
-                  "block_id": "1-V4",
-                  "quote": "Get an estimate of how much you may qualify to borrow."
-                },
-                {
-                  "block_id": "1-V5",
-                  "quote": "Get prequalified"
-                }
-              ]
-            },
-            {
-              "key": "estimate-validity",
-              "status": "not_triggered",
-              "explanation": "The creative does not discuss how long the estimate remains valid, so the estimate-validity disclosure is not triggered.",
-              "evidence": [
-                {
-                  "block_id": "1-V4",
-                  "quote": "Get an estimate of how much you may qualify to borrow."
-                }
-              ]
-            }
-          ]
-        }
+  "transcript": {
+    "pages": [
+      {
+        "page": 1,
+        "blocks": [
+          {
+            "text": "Northline Media",
+            "region": "top"
+          },
+          {
+            "text": "FIRST-TIME HOMEBUYER GUIDE",
+            "region": "top"
+          },
+          {
+            "text": "From browsing\nto buying.",
+            "region": "middle"
+          },
+          {
+            "text": "Get an estimate of how much you\nmay qualify to borrow.",
+            "region": "middle"
+          },
+          {
+            "text": "Get prequalified",
+            "region": "middle"
+          },
+          {
+            "text": "Start with a first-home checklist.",
+            "region": "middle"
+          },
+          {
+            "text": "1\nList your priorities\nPick the neighborhoods and home features that matter most.",
+            "region": "middle"
+          },
+          {
+            "text": "2\nPrice the move\nSet aside funds for the move and everyday expenses.",
+            "region": "middle"
+          },
+          {
+            "text": "3\nPlan a tour\nBring your questions and a short list of must-haves.",
+            "region": "middle"
+          },
+          {
+            "text": "Northline Media · Homebuyer resources",
+            "region": "bottom"
+          }
+        ],
+        "has_unreadable_text": false
       }
-    },
-    {
-      "catalog_sha256": "8639d2d45ee076b28fbc2210240fae0fdee14d822b8b6731023f17335350a000",
-      "model": "gpt-5.4-mini",
-      "elapsed_seconds": 12.456,
-      "responses": {
-        "VisualTranscript": {
-          "pages": [
-            {
-              "page": 1,
-              "blocks": [
-                {
-                  "text": "Northline Media",
-                  "region": "top"
-                },
-                {
-                  "text": "FIRST-TIME HOMEBUYER GUIDE",
-                  "region": "top"
-                },
-                {
-                  "text": "From browsing\nto buying.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Get an estimate of how much you\nmay qualify to borrow.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Get prequalified",
-                  "region": "middle"
-                },
-                {
-                  "text": "Start with a first-home checklist.",
-                  "region": "middle"
-                },
-                {
-                  "text": "1\nList your priorities\nPick the neighborhoods and home features that matter most.",
-                  "region": "middle"
-                },
-                {
-                  "text": "2\nPrice the move\nSet aside funds for the move and everyday expenses.",
-                  "region": "middle"
-                },
-                {
-                  "text": "3\nPlan a tour\nBring your questions and a short list of must-haves.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Northline Media · Homebuyer resources",
-                  "region": "bottom"
-                }
-              ],
-              "has_unreadable_text": false
-            }
-          ]
-        },
-        "ContextReview": {
-          "issues": [
-            {
-              "category": "disclosure",
-              "severity": "high",
-              "title": "Missing prequalification disclosure near the call to action",
-              "policy_code": "MQ-01",
-              "product_refs": [
-                "claim:estimate",
-                "disclosure:prequalification"
-              ],
-              "evidence": [
-                {
-                  "block_id": "1-V4",
-                  "quote": "Get an estimate of how much you may qualify to borrow."
-                },
-                {
-                  "block_id": "1-V5",
-                  "quote": "Get prequalified"
-                }
-              ],
-              "explanation": "The creative invites users to prequalify and uses the approved estimate claim, but it does not include the required statement that prequalification is only an estimate and does not guarantee loan approval or lock a rate, with final terms depending on application and underwriting. The approved disclosure is required near the invitation to prequalify.",
-              "correction": "Add the approved prequalification disclosure near the button or invitation: \"Prequalification is an estimate and does not guarantee loan approval or lock a rate. Final terms depend on a full application and underwriting.\"",
-              "uncertainty": null
-            },
-            {
-              "category": "disclosure",
-              "severity": "high",
-              "title": "Missing affiliate relationship disclosure before or beside the first call to action",
-              "policy_code": "AFF-01",
-              "product_refs": [],
-              "evidence": [
-                {
-                  "block_id": "1-V5",
-                  "quote": "Get prequalified"
-                }
-              ],
-              "explanation": "This is an affiliate placement, but the asset does not show any disclosure of the paid relationship with ClearPath before or beside the first call to action. The visible text identifies the publisher and page topic, but not the required affiliate disclosure.",
-              "correction": "Add a clear affiliate disclosure immediately before or beside the first call to action, disclosing the paid relationship with ClearPath.",
-              "uncertainty": null
-            }
-          ],
-          "policy_assessments": [
-            {
-              "key": "CLM-02",
-              "status": "not_triggered",
-              "explanation": "The asset does not make any guaranteed approval or unconditional eligibility claim. It uses cautious language about an estimate and qualification, not a promise of approval.",
-              "evidence": [
-                {
-                  "block_id": "1-V4",
-                  "quote": "Get an estimate of how much you may qualify to borrow."
-                },
-                {
-                  "block_id": "1-V5",
-                  "quote": "Get prequalified"
-                }
-              ]
-            },
-            {
-              "key": "DSC-01",
-              "status": "not_triggered",
-              "explanation": "No numerical APR claim appears in the asset, so this policy is irrelevant here.",
-              "evidence": [
-                {
-                  "block_id": "1-V4",
-                  "quote": "Get an estimate of how much you may qualify to borrow."
-                }
-              ]
-            },
-            {
-              "key": "MQ-01",
-              "status": "issue",
-              "explanation": "The asset invites users to prequalify but omits the required prequalification disclosure about estimate status, approval, rate lock, and underwriting.",
-              "evidence": [
-                {
-                  "block_id": "1-V4",
-                  "quote": "Get an estimate of how much you may qualify to borrow."
-                },
-                {
-                  "block_id": "1-V5",
-                  "quote": "Get prequalified"
-                }
-              ]
-            },
-            {
-              "key": "MQ-02",
-              "status": "not_triggered",
-              "explanation": "The creative does not mention soft inquiry, permission, or hard inquiry treatment, so this policy is not triggered.",
-              "evidence": [
-                {
-                  "block_id": "1-V4",
-                  "quote": "Get an estimate of how much you may qualify to borrow."
-                },
-                {
-                  "block_id": "1-V5",
-                  "quote": "Get prequalified"
-                }
-              ]
-            },
-            {
-              "key": "AFF-01",
-              "status": "issue",
-              "explanation": "As an affiliate placement, the asset should disclose the paid relationship with ClearPath before or beside the first call to action, but no such disclosure is visible.",
-              "evidence": [
-                {
-                  "block_id": "1-V5",
-                  "quote": "Get prequalified"
-                }
-              ]
-            }
-          ],
-          "disclosure_assessments": [
-            {
-              "key": "prequalification",
-              "status": "issue",
-              "explanation": "The asset invites prequalification with the CTA \"Get prequalified\" and the estimate line, but does not include the required disclosure that prequalification is an estimate and does not guarantee approval or lock a rate.",
-              "evidence": [
-                {
-                  "block_id": "1-V4",
-                  "quote": "Get an estimate of how much you may qualify to borrow."
-                },
-                {
-                  "block_id": "1-V5",
-                  "quote": "Get prequalified"
-                }
-              ]
-            },
-            {
-              "key": "estimate-validity",
-              "status": "not_triggered",
-              "explanation": "The asset discusses an estimate, but it does not state any timeframe for how long the estimate remains valid, so the estimate-validity disclosure is not triggered.",
-              "evidence": [
-                {
-                  "block_id": "1-V4",
-                  "quote": "Get an estimate of how much you may qualify to borrow."
-                }
-              ]
-            }
-          ]
-        }
+    ]
+  },
+  "review": {
+    "issues": [
+      {
+        "category": "disclosure",
+        "severity": "high",
+        "title": "Prequalification disclosure missing",
+        "policy_code": "MQ-01",
+        "disclosure": {"key": "prequalification", "aspect": "wording"},
+        "product_refs": [
+          "disclosure:prequalification"
+        ],
+        "evidence": [
+          {
+            "block_id": "1-V5",
+            "quote": "Get prequalified"
+          }
+        ],
+        "explanation": "The submitted page describes an estimate and invites consumers to prequalify, but it omits the approved qualification about approval, rate lock and underwriting.",
+        "correction": "Place the approved prequalification disclosure beside the invitation.",
+        "uncertainty": null
+      },
+      {
+        "category": "disclosure",
+        "severity": "high",
+        "title": "Paid partnership disclosure missing",
+        "policy_code": "AFF-01",
+        "product_refs": [],
+        "evidence": [
+          {
+            "block_id": "1-V1",
+            "quote": "Northline Media"
+          },
+          {
+            "block_id": "1-V5",
+            "quote": "Get prequalified"
+          }
+        ],
+        "explanation": "Northline branding and the prequalification invitation appear on the page, but the paid relationship is not disclosed.",
+        "correction": "Identify the paid Northline–ClearPath relationship before or beside the first call to action.",
+        "uncertainty": null
       }
-    }
-  ]
+    ],
+    "policy_assessments": [
+      {
+        "key": "CLM-02",
+        "status": "not_triggered",
+        "explanation": "The asset does not make any guaranteed approval or unconditional eligibility claim. It uses cautious language about an estimate and qualification, not a promise of approval.",
+        "evidence": [
+          {
+            "block_id": "1-V4",
+            "quote": "Get an estimate of how much you may qualify to borrow."
+          },
+          {
+            "block_id": "1-V5",
+            "quote": "Get prequalified"
+          }
+        ]
+      },
+      {
+        "key": "DSC-01",
+        "status": "not_triggered",
+        "explanation": "No numerical APR claim appears in the asset, so this policy is irrelevant here.",
+        "evidence": [
+          {
+            "block_id": "1-V4",
+            "quote": "Get an estimate of how much you may qualify to borrow."
+          }
+        ]
+      },
+      {
+        "key": "MQ-01",
+        "status": "issue",
+        "explanation": "The asset invites users to prequalify but omits the required prequalification disclosure about estimate status, approval, rate lock, and underwriting.",
+        "evidence": [
+          {
+            "block_id": "1-V4",
+            "quote": "Get an estimate of how much you may qualify to borrow."
+          },
+          {
+            "block_id": "1-V5",
+            "quote": "Get prequalified"
+          }
+        ]
+      },
+      {
+        "key": "MQ-02",
+        "status": "not_triggered",
+        "explanation": "The creative does not mention soft inquiry, permission, or hard inquiry treatment, so this policy is not triggered.",
+        "evidence": [
+          {
+            "block_id": "1-V4",
+            "quote": "Get an estimate of how much you may qualify to borrow."
+          },
+          {
+            "block_id": "1-V5",
+            "quote": "Get prequalified"
+          }
+        ]
+      },
+      {
+        "key": "AFF-01",
+        "status": "issue",
+        "explanation": "As an affiliate placement, the asset should disclose the paid relationship with ClearPath before or beside the first call to action, but no such disclosure is visible.",
+        "evidence": [
+          {
+            "block_id": "1-V5",
+            "quote": "Get prequalified"
+          }
+        ]
+      },
+      {
+        "key": "REG-N03",
+        "status": "satisfied",
+        "explanation": "The supplied claim describes an estimate and does not promise approval or a guaranteed credit term.",
+        "evidence": [
+          {
+            "block_id": "1-V4",
+            "quote": "Get an estimate of how much you may qualify to borrow."
+          }
+        ]
+      }
+    ],
+    "disclosure_assessments": [
+      {
+        "key": "prequalification",
+        "status": "issue",
+        "explanation": "The asset invites prequalification with the CTA \"Get prequalified\" and the estimate line, but does not include the required disclosure that prequalification is an estimate and does not guarantee approval or lock a rate.",
+        "evidence": [
+          {
+            "block_id": "1-V4",
+            "quote": "Get an estimate of how much you may qualify to borrow."
+          },
+          {
+            "block_id": "1-V5",
+            "quote": "Get prequalified"
+          }
+        ]
+      },
+      {
+        "key": "estimate-validity",
+        "status": "not_triggered",
+        "explanation": "The asset discusses an estimate, but it does not state any timeframe for how long the estimate remains valid, so the estimate-validity disclosure is not triggered.",
+        "evidence": [
+          {
+            "block_id": "1-V4",
+            "quote": "Get an estimate of how much you may qualify to borrow."
+          }
+        ]
+      }
+    ]
+  }
 }

@@ -8,25 +8,46 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import Principal, StateConflict
-from app.data import Upload
-from app.models import Account, Decision, FindingOverride, JsonObject, ReviewRequest, ReviewRun
+from app.data import Materials, Upload
+from app.models import (
+    Account,
+    AuditEvent,
+    Decision,
+    FindingOverride,
+    JsonObject,
+    ReviewRequest,
+    ReviewRun,
+)
 
-RECEIPT_FIELDS = {ReviewRun: "run_id", Decision: "decision_id", FindingOverride: "override_id"}
+RECEIPT_FIELDS = {
+    ReviewRun: "run_id", Decision: "decision_id", FindingOverride: "override_id",
+    AuditEvent: "assessment_id",
+}
 
 
-def request_digest(metadata: JsonObject, upload: Upload | None = None) -> str:
+def _file_payload(upload: Upload) -> JsonObject:
+    return {
+        "filename": upload.filename,
+        "media_type": upload.media_type,
+        "sha256": sha256(upload.content).hexdigest(),
+    }
+
+
+def request_digest(metadata: JsonObject, upload: Upload | Materials | None = None) -> str:
     payload = dict(metadata)
-    if upload is not None:
-        payload["asset"] = {
-            "filename": upload.filename,
-            "media_type": upload.media_type,
-            "sha256": sha256(upload.content).hexdigest(),
-        }
+    if isinstance(upload, Materials):
+        if len(upload.files) == 1 and not upload.google_drive_links:
+            payload["asset"] = _file_payload(upload.files[0])
+        else:
+            payload["assets"] = [_file_payload(file) for file in upload.files]
+            payload["google_drive_links"] = [*upload.google_drive_links]
+    elif upload is not None:
+        payload["asset"] = _file_payload(upload)
     encoded = dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return sha256(encoded.encode("ascii")).hexdigest()
 
 
-def once[T: (ReviewRun, Decision, FindingOverride)](
+def once[T: (ReviewRun, Decision, FindingOverride, AuditEvent)](
     session: Session,
     actor: Principal,
     key: str,

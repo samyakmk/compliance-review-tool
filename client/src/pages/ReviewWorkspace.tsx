@@ -1,23 +1,25 @@
 import { ArrowLeft, ArrowRight, BookOpen, ClipboardList, FileCheck2, FileText, GitCompare, History, ListChecks, RefreshCw, ScanLine } from 'lucide-react'
-import { useReducer, useRef, useState } from 'react'
+import { useReducer, useRef, useState, type Ref } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import {
-  api, ApiError, type Evidence, type Execution, type Run, type SubmissionDetail,
+  api, ApiError, type Evidence, type Execution, type ReviewMode, type Run, type SubmissionDetail,
 } from '../api'
 import { RequestError } from '../components/RequestError'
 import { ProgressMeter, runLabels, SubmissionProgress } from '../components/ReviewProgress'
-import { channelNames, formatDate, formatSize, ReviewStatus, submissionStatus } from '../components/ReviewStatus'
+import { channelNames, formatDate, ReviewStatus, submissionStatus } from '../components/ReviewStatus'
 import { useSession } from '../components/Session'
 import { AssetPreview } from '../components/review/AssetPreview'
 import { ReviewExecution } from '../components/review/ReviewExecution'
 import { ReviewFindings } from '../components/review/ReviewFindings'
+import { ReviewHandling } from '../components/review/ReviewHandling'
+import { ReviewInspector } from '../components/review/ReviewInspector'
 import { ReviewRequirements } from '../components/review/ReviewRequirements'
 import { ReviewerAssignment } from '../components/review/ReviewerAssignment'
 import { DecisionRecord, ReviewerDecision } from '../components/review/ReviewerDecision'
 import { RevisionUpload } from '../components/review/RevisionUpload'
 import { SubmissionAudit } from '../components/review/SubmissionAudit'
 import { VersionComparison } from '../components/review/VersionComparison'
-import { fieldName, formatTimestamp } from '../components/review/reviewDetails'
+import { fieldName, formatTimestamp, textLines } from '../components/review/reviewDetails'
 import { useResource } from '../useResource'
 
 export function ReviewWorkspace() {
@@ -110,7 +112,7 @@ export function ReviewWorkspace() {
             {auditOpen && <SubmissionAudit submissionId={data.id} revision={auditRevision} />}
           </div>}
           {!reviewer && uploadedTo === data.id && isLatest &&
-            <p className="mb-5 rounded-lg bg-brand-50 p-3 text-sm font-extrabold text-brand-800" role="status">Revision received. Automated checks were queued.</p>}
+            <p className="mb-5 rounded-lg bg-brand-50 p-3 text-sm font-extrabold text-brand-800" role="status">Revision received.</p>}
           {reviewer ? <ReviewerWorkspace key={selected.version_id} submission={selected} refresh={refreshAll} latestVersion={isLatest} />
             : <SubmitterStatus key={selected.version_id} submission={selected} latest={isLatest} refresh={refreshAll}
               onUploaded={() => { setUploadedTo(data.id); refreshAll() }} />}
@@ -158,11 +160,16 @@ function Metadata({ label, value }: { label: string; value: string }) {
   )
 }
 
-function CampaignContext({ submission, assetExpanded, toggleAsset }: {
+function CampaignContext({ submission, assetExpanded, toggleAsset, supportRef, supportLine, onReturn }: {
   submission: SubmissionDetail; assetExpanded?: boolean; toggleAsset?: () => void
+  supportRef?: Ref<HTMLDivElement>; supportLine?: number; onReturn?: () => void
 }) {
   const { audience, campaign_context: context } = submission
-  const fields = Object.entries(context).sort(([a], [b]) => Number(b === 'purpose') - Number(a === 'purpose'))
+  const fields = Object.entries(context).filter(([key]) => key !== 'supporting_material')
+    .sort(([a], [b]) => Number(b === 'purpose') - Number(a === 'purpose'))
+  const supporting = typeof context.supporting_material === 'string' ? context.supporting_material : ''
+  const fileCount = submission.files.length
+  const linkCount = submission.google_drive_links.length
   return (
     <section className="panel" aria-labelledby="context-heading">
       <header className="panel-header border-b border-line">
@@ -171,16 +178,28 @@ function CampaignContext({ submission, assetExpanded, toggleAsset }: {
       </header>
       <dl className="space-y-3.5 px-4 py-4 sm:px-5">
         <Metadata label="Submitted" value={formatTimestamp(submission.submitted_at)} />
-        {toggleAsset && <Metadata label="Submitted file" value={`${submission.filename} · ${formatSize(submission.size_bytes)}`} />}
+        {toggleAsset && <Metadata label="Marketing assets" value={[
+          fileCount ? `${fileCount} uploaded ${fileCount === 1 ? 'file' : 'files'}` : '',
+          linkCount ? `${linkCount} Google Drive ${linkCount === 1 ? 'link' : 'links'}` : '',
+        ].filter(Boolean).join(' · ')} />}
         {audience && <Metadata label="Target audience" value={audience} />}
         {fields.map(([key, value]) => (
           <Metadata key={key} label={key === 'purpose' ? 'Campaign purpose' : fieldName(key)}
             value={typeof value === 'string' ? value : JSON.stringify(value, null, 2)} />
         ))}
+        {supporting && <div ref={supportRef} tabIndex={supportRef ? -1 : undefined}>
+          <dt className="text-xs font-bold text-muted">Supporting material</dt>
+          <dd className="mt-1 space-y-1 whitespace-pre-wrap break-words text-sm">
+            {textLines(supporting).map((line, index) => <div key={index}
+              className={index + 1 === supportLine ? 'rounded bg-amber-100 px-1' : undefined}>{line || ' '}</div>)}
+          </dd>
+          {supportLine && onReturn && <button type="button" onClick={onReturn}
+            className="mt-2 text-xs font-extrabold text-brand-800 underline">Back to evidence</button>}
+        </div>}
       </dl>
       {toggleAsset && <div className="border-t border-line px-4 py-3 sm:px-5">
         <button type="button" className="button button-compact" aria-controls="submitted-asset" aria-expanded={assetExpanded} onClick={toggleAsset}>
-          <FileText size={14} aria-hidden="true" /> {assetExpanded ? 'Hide original asset' : 'View original asset'}
+          <FileText size={14} aria-hidden="true" /> {assetExpanded ? 'Hide submitted assets' : 'View submitted assets'}
         </button>
       </div>}
     </section>
@@ -201,7 +220,7 @@ function SubmitterStatus({ submission, latest, onUploaded, refresh }: {
           </header>
           <div className="p-4 sm:p-5">
             <SubmissionProgress status={submission.run_status} completed={submission.completed_steps}
-              total={submission.total_steps} decided={Boolean(submission.outcome)} />
+              total={submission.total_steps} decided={Boolean(submission.outcome)} linksOnly={submission.google_drive_only} />
           </div>
         </section>
         <section className="panel" aria-labelledby="decision-heading">
@@ -229,7 +248,10 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
   const { credential } = useSession()
   const { state } = useLocation()
   const [params, setParams] = useSearchParams()
-  const [view, setView] = useState<'findings' | 'history' | 'requirements'>('findings')
+  const [view, setView] = useState<'findings' | 'history' | 'requirements' | 'inspect'>(submission.google_drive_only ? 'inspect' : 'findings')
+  const [target, setTarget] = useState('summary')
+  const [mode, setMode] = useState<ReviewMode>(submission.google_drive_only ? 'manual' : 'assisted')
+  const [handlingSeconds, setHandlingSeconds] = useState<number | null>(null)
   const [stage, setStage] = useState<number | null>(null)
   const [evidence, setEvidence] = useState<Evidence>()
   const [rerunError, setRerunError] = useState<unknown>()
@@ -239,6 +261,8 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
   const rerunInFlight = useRef(false)
   const previewRef = useRef<HTMLElement>(null)
   const historyTab = useRef<HTMLButtonElement>(null)
+  const inspectTab = useRef<HTMLButtonElement>(null)
+  const supportRef = useRef<HTMLDivElement>(null)
   const analysisRef = useRef<HTMLElement>(null)
   const evidenceTrigger = useRef<HTMLButtonElement>(null)
 
@@ -246,7 +270,7 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
   const runId = submission.run_id
   const status = submission.run_status
   const active = status === 'queued' || status === 'running'
-  const latest = useResource<Execution>(credential, runId ? `${base}/${runId}` : null, active ? 1750 : 0)
+  const latest = useResource<Execution>(credential, runId ? `${base}/${runId}` : null, active ? 1750 : 5000)
   const history = useResource<Run[]>(credential, runId ? base : null, 3500)
   const previous = history.data?.filter((run) => run.id !== runId) ?? []
   const requestedAttempt = params.get('attempt')
@@ -257,6 +281,15 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
   const selection = historical ? older : latest
   const analysis = selection.data
   const transcript = analysis?.steps.find(({ position }) => position === 1)?.evidence
+  const firstHold = latest.data?.approval_issues[0]
+  const supportingLine = Number(/^supporting material, line (\d+)$/.exec(evidence?.locator ?? '')?.[1]) || undefined
+  let approvalBlock: string | undefined
+  if (historical) approvalBlock = 'Open the latest attempt to approve this version.'
+  else if (submission.catalog_stale) approvalBlock = 'The product or policy catalog changed. Rerun checks before approving.'
+  else if (!runId) approvalBlock = 'Queue checks to capture the current catalog before approving.'
+  else if (!latest.data) approvalBlock = 'Load the latest attempt to check approval eligibility.'
+  else if (active) approvalBlock = 'Wait for the latest attempt to finish before approving.'
+  else if (firstHold) approvalBlock = 'Resolve the open assessment before approving.'
 
   function selectAttempt(id: string) {
     const next = new URLSearchParams(params)
@@ -265,13 +298,15 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
     setParams(next, { replace: true, state })
     setStage(null)
     setEvidence(undefined)
+    setTarget('summary')
   }
 
   function locate(item: Evidence, trigger: HTMLButtonElement) {
     evidenceTrigger.current = trigger
     setEvidence({ ...item })
-    previewRef.current?.focus({ preventScroll: true })
-    previewRef.current?.scrollIntoView({ block: 'nearest' })
+    const destination = item.locator.startsWith('supporting material, line ') ? supportRef.current : previewRef.current
+    destination?.focus({ preventScroll: true })
+    destination?.scrollIntoView({ block: 'nearest' })
   }
 
   function returnToEvidence() {
@@ -285,6 +320,17 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
     setStage(position)
     setView('history')
     historyTab.current?.focus()
+  }
+
+  function inspect(next: string) {
+    setTarget(next)
+    setView('inspect')
+    requestAnimationFrame(() => inspectTab.current?.focus())
+  }
+
+  function refreshAssessment() {
+    selection.refresh()
+    refresh()
   }
 
   async function rerun() {
@@ -316,27 +362,37 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
   return (
     <div className="workspace-grid">
       <div className="workspace-source min-w-0 space-y-5">
-        <AssetPreview submission={submission} evidence={evidence} onClear={() => setEvidence(undefined)}
+        <AssetPreview submission={submission} evidence={supportingLine ? undefined : evidence} onClear={() => setEvidence(undefined)}
           previewRef={previewRef} transcript={transcript} onReturn={returnToEvidence} />
-        <CampaignContext submission={submission} />
+        <CampaignContext submission={submission} supportRef={supportRef} supportLine={supportingLine}
+          onReturn={returnToEvidence} />
         {latestVersion && <ReviewerAssignment submission={submission} refresh={refresh} />}
       </div>
       <div className="min-w-0 space-y-5">
-        <section ref={analysisRef} tabIndex={-1} className="panel overflow-hidden" aria-labelledby="automation-heading">
+        {latestVersion && <ReviewHandling mode={mode} seconds={handlingSeconds} onMeasure={setHandlingSeconds}
+          onMode={(next) => { setMode(next); setView('findings') }} />}
+        {latestVersion && (submission.catalog_stale || submission.approval_needs_review) &&
+          <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="status">
+            {submission.catalog_stale ? 'Captured terms or policies have changed. Rerun checks to review the current catalog.'
+              : 'The previous approval is on record. Review the latest attempt or reviewer changes before approving again.'}
+          </p>}
+        <section ref={analysisRef} tabIndex={-1} hidden={mode === 'manual' && view === 'findings' && !submission.google_drive_only}
+          className="panel overflow-hidden" aria-labelledby="automation-heading">
           <header className="panel-header flex-wrap border-b border-line">
             <span className="panel-icon"><ScanLine size={19} aria-hidden="true" /></span>
             <div className="min-w-0 flex-1">
-              <h2 id="automation-heading" className="panel-title">Automated review</h2>
+              <h2 id="automation-heading" className="panel-title">{submission.google_drive_only ? 'Manual review' : 'Automated review'}</h2>
               <p className="mt-0.5 text-xs text-muted">{analysis ? `Attempt ${analysis.run.attempt} · Version ${submission.version_number}` : `Version ${submission.version_number}`}</p>
             </div>
             <button type="button" className="button button-compact shrink-0" disabled={active || rerunning} onClick={() => void rerun()}>
-              <RefreshCw size={14} aria-hidden="true" /> {rerunning ? 'Queuing…' : 'Rerun checks'}
+              <RefreshCw size={14} aria-hidden="true" /> {rerunning ? 'Queuing…' : submission.google_drive_only ? 'Refresh requirements' : 'Rerun checks'}
             </button>
           </header>
           <div className="space-y-3 border-b border-line px-4 py-3 sm:px-5">
-            <ProgressMeter status={historical ? analysis?.run.status ?? null : status}
+            {submission.google_drive_only ? <p className="text-sm text-muted">Open the submitted Google Drive links and record a manual assessment.</p>
+              : <ProgressMeter status={historical ? analysis?.run.status ?? null : status}
               completed={historical ? analysis?.steps.filter((step) => step.status === 'succeeded').length ?? 0 : submission.completed_steps}
-              total={submission.total_steps} />
+              total={submission.total_steps} />}
             {queued && <p className="text-xs font-bold text-brand-800" role="status">Rerun queued.</p>}
             {rerunError !== undefined && <RequestError error={rerunError} />}
             {history.error !== undefined && <RequestError error={history.error} retry={history.refresh} />}
@@ -348,7 +404,7 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
                   <option value="">Latest attempt</option>
                   {historical && !previous.some(({ id }) => id === olderAttempt) &&
                     <option value={olderAttempt}>Linked attempt</option>}
-                  {previous.map((run) => <option key={run.id} value={run.id}>Attempt {run.attempt} · {runLabels[run.status]}</option>)}
+                  {previous.map((run) => <option key={run.id} value={run.id}>Attempt {run.attempt} · {submission.google_drive_only ? 'Manual review' : runLabels[run.status]}</option>)}
                 </select>
               </label>
             )}
@@ -364,26 +420,43 @@ function ReviewerWorkspace({ submission, refresh, latestVersion }: {
             <button type="button" className="view-tab" aria-pressed={view === 'requirements'} aria-controls="requirements-view" onClick={() => setView('requirements')}>
               <BookOpen size={16} aria-hidden="true" /> Requirements
             </button>
+            <button type="button" ref={inspectTab} className="view-tab" aria-pressed={view === 'inspect'}
+              aria-controls="inspect-view" onClick={() => setView('inspect')}>Review details</button>
           </div>
           {selection.error !== undefined && <div className="px-4 pt-4 sm:px-5"><RequestError error={selection.error} retry={selection.refresh} /></div>}
           <div id="findings-view" hidden={view !== 'findings'} className="p-4 sm:p-5">
-            {analysis ? <ReviewFindings key={analysis.run.id} execution={analysis} versionId={submission.version_id}
-              onLocate={locate} onOpenStage={openStage} refresh={() => { selection.refresh(); refresh() }} />
+            {submission.google_drive_only ? <button type="button" className="button" onClick={() => inspect('summary')}>Open overall assessment</button>
+              : analysis ? <ReviewFindings key={analysis.run.id} execution={analysis} versionId={submission.version_id}
+              onLocate={locate} onOpenStage={openStage} onInspect={inspect} refresh={refreshAssessment} />
               : <ExecutionPlaceholder runId={selectedRunId} error={selection.error} />}
           </div>
           <div id="requirements-view" hidden={view !== 'requirements'} className="p-4 sm:p-5">
-            {view === 'requirements' && (analysis ? <ReviewRequirements execution={analysis} onLocate={locate} />
+            {view === 'requirements' && (analysis ? <ReviewRequirements execution={analysis} onLocate={locate} onInspect={inspect} />
               : <ExecutionPlaceholder runId={selectedRunId} error={selection.error} />)}
           </div>
           <div id="history-view" hidden={view !== 'history'} className="p-4 sm:p-5">
             {view === 'history' && (analysis ? <ReviewExecution execution={analysis}
-              attempts={history.data} stage={stage} setStage={setStage} onLocate={locate} />
+              attempts={history.data} stage={stage} setStage={setStage} onLocate={locate} onInspect={inspect} />
+              : <ExecutionPlaceholder runId={selectedRunId} error={selection.error} />)}
+          </div>
+          <div id="inspect-view" hidden={view !== 'inspect'} className="p-4 sm:p-5">
+            {view === 'inspect' && (analysis ? <ReviewInspector key={analysis.run.id} execution={analysis}
+              target={target} onSelect={setTarget} onOpenStage={openStage} onLocate={locate} refresh={refreshAssessment} />
               : <ExecutionPlaceholder runId={selectedRunId} error={selection.error} />)}
           </div>
         </section>
         <ReviewerDecision submission={submission} runId={analysis?.run.id ?? null}
           attempt={analysis?.run.attempt} refresh={refresh} canDecide={latestVersion}
-          waitingForAttempt={historical && !analysis} />
+          waitingForAttempt={historical && !analysis} approvalBlock={approvalBlock}
+          onInspectApproval={!historical && !submission.catalog_stale && !active && firstHold
+            ? () => inspect(firstHold.target) : undefined}
+          onInspectDecision={submission.decision_run_id ? () => {
+            selectAttempt(submission.decision_run_id === runId ? '' : submission.decision_run_id!)
+            inspect('summary')
+          } : undefined}
+          execution={mode === 'assisted' ? analysis : undefined}
+          reviewStateId={latest.data?.review_state_id} mode={mode} handlingSeconds={handlingSeconds}
+          onMeasuredDecision={() => setHandlingSeconds(null)} />
       </div>
     </div>
   )

@@ -35,13 +35,16 @@ export function ProgressMeter({ completed, total, status }: {
   )
 }
 
-export function SubmissionProgress({ completed, total, status, decided = false }: {
-  completed: number; total: number; status: RunStatus | null; decided?: boolean
+export function SubmissionProgress({ completed, total, status, decided = false, linksOnly = false }: {
+  completed: number; total: number; status: RunStatus | null; decided?: boolean; linksOnly?: boolean
 }) {
+  if (linksOnly) return <p className="text-sm text-muted" role="status">
+    {decided ? 'The reviewer’s decision is recorded below.' : 'Your Google Drive links are ready for manual review.'}
+  </p>
   const message = {
     queued: 'Automated checks are queued.',
-    running: 'ClearPath is checking the submitted asset.',
-    succeeded: decided ? 'Automated checks are complete.' : 'Automated checks are complete. Your asset is ready for compliance review.',
+    running: 'ClearPath is checking the uploaded files.',
+    succeeded: decided ? 'Automated checks are complete.' : 'Automated checks are complete. Your submission is ready for compliance review.',
     failed: 'Your submission is saved and remains available to compliance.',
   }
   return (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Finding } from '../../api'
+import type { Finding, PolicySnapshot } from '../../api'
 import { evidenceLine, evidencePage, prioritizeFindings, textLines } from './reviewDetails'
 
 function finding(id: string, severity: Finding['severity']): Finding {
@@ -11,6 +11,16 @@ describe('review navigation', () => {
     const findings = [finding('low', 'low'), finding('first', 'high'), finding('second', 'high')]
     expect(prioritizeFindings(findings, ['low', 'second']).map(({ id }) => id)).toEqual(['second', 'first', 'low'])
     expect(findings[0]?.id).toBe('low')
+  })
+
+  it('places regulatory findings above more severe internal findings', () => {
+    const regulation: PolicySnapshot = {
+      kind: 'regulatory', revision: 1, revision_id: 'revision', title: 'Disclosure',
+      requirement: 'Required disclosure.', source: 'Test',
+    }
+    const findings = [finding('internal', 'high'), { ...finding('regulatory', 'low'), policy_code: 'REG' }]
+    expect(prioritizeFindings(findings, ['internal'], { REG: regulation }).map(({ id }) => id))
+      .toEqual(['regulatory', 'internal'])
   })
 
   it('locates repeated copy by its stored line across empty lines and line endings', () => {

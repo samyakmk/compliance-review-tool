@@ -3,10 +3,11 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import Select, func, or_, select, true
+from sqlalchemy import Select, func, select, true, tuple_
 from sqlalchemy.orm import Session, aliased, load_only
 
 from app.auth import MissingRecord, Principal, StateConflict, require_role
+from app.catalog_scope import latest_policy_revisions, policy_scope
 from app.data import audit
 from app.models import (
     ApprovedCopy,
@@ -63,17 +64,6 @@ def _latest_product_revisions() -> Select[tuple[ProductRevision]]:
     )
 
 
-def _latest_policy_revisions() -> Select[tuple[PolicyRevision]]:
-    return (
-        select(PolicyRevision)
-        .distinct(PolicyRevision.policy_id)
-        .order_by(
-            PolicyRevision.policy_id,
-            PolicyRevision.revision.desc(),
-        )
-    )
-
-
 def current_products(session: Session) -> list[tuple[Product, ProductRevision]]:
     revision = aliased(ProductRevision, _latest_product_revisions().subquery())
     return [
@@ -87,7 +77,7 @@ def current_products(session: Session) -> list[tuple[Product, ProductRevision]]:
 
 
 def current_policies(session: Session) -> list[tuple[Policy, PolicyRevision]]:
-    revision = aliased(PolicyRevision, _latest_policy_revisions().subquery())
+    revision = aliased(PolicyRevision, latest_policy_revisions().subquery())
     return [
         (policy, approved)
         for policy, approved in session.execute(
@@ -272,41 +262,43 @@ def retire_policy(
     ), expected_revision=expected_revision)
 
 
+@dataclass(frozen=True)
+class ReferenceCatalog:
+    product_revision: int
+    policy_revisions: dict[str, int]
+
+
 def review_catalog(
     session: Session,
     product: Product,
     channel: Channel,
     organization_kind: OrganizationKind,
     *,
-    reference_policy_codes: tuple[str, ...] | None = None,
+    reference: ReferenceCatalog | None = None,
 ) -> tuple[ProductRevision, dict[str, PolicySnapshot]]:
-    # Both catalog selections use one PostgreSQL statement snapshot. Demo replay can
-    # select the original published product and the policy codes used by its evaluation.
-    policy_revisions = _latest_policy_revisions()
-    if reference_policy_codes is not None:
-        policy_revisions = select(PolicyRevision).where(PolicyRevision.revision == 1)
+    # Live reviews capture the current catalog in one statement. Demo replay pins
+    # the audited fictional policy and product editions.
+    policy_revisions = latest_policy_revisions()
+    if reference is not None:
+        policy_revisions = select(PolicyRevision)
     revision = aliased(PolicyRevision, policy_revisions.subquery())
     approved_product = select(ProductRevision.id).where(ProductRevision.product_id == product.id)
-    if reference_policy_codes is not None:
-        approved_product = approved_product.where(ProductRevision.revision == 1)
+    if reference is not None:
+        approved_product = approved_product.where(
+            ProductRevision.revision == reference.product_revision,
+        )
     applicable = (
         select(revision, Policy.code.label("policy_code"))
         .join(
             Policy,
             Policy.id == revision.policy_id,
         )
-        .where(
-            revision.active.is_(True),
-            or_(revision.category.is_(None), revision.category == product.category),
-            or_(revision.channel.is_(None), revision.channel == channel),
-            or_(
-                revision.organization_kind.is_(None),
-                revision.organization_kind == organization_kind,
-            ),
-        )
+        .where(*policy_scope(revision, product.category, channel, organization_kind))
     )
-    if reference_policy_codes is not None:
-        applicable = applicable.where(Policy.code.in_(reference_policy_codes))
+    if reference is not None:
+        applicable = applicable.where(
+            tuple_(Policy.code, revision.revision).in_(list(reference.policy_revisions.items()))
+        )
     applicable_rows = applicable.subquery()
     policy = aliased(PolicyRevision, applicable_rows)
     product_revision_id = (

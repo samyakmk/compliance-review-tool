@@ -10,8 +10,8 @@ from app.engine.checks import (
     compare_terms,
     identify_policy_triggers,
 )
-from app.engine.context import ContextResult, Coverage, check_context
-from app.engine.extract import extract
+from app.engine.context import ContextResult, Coverage, PolicyInteraction, check_context
+from app.engine.extract import extract_materials
 from app.engine.types import (
     AssetSource,
     Catalog,
@@ -23,7 +23,7 @@ from app.engine.types import (
     StepRecord,
     json_object,
 )
-from app.models import JsonObject, Severity, Stage
+from app.models import JsonObject, PolicyKind, Severity, Stage
 
 SEVERITY_ORDER = {Severity.HIGH: 0, Severity.MEDIUM: 1, Severity.LOW: 2}
 
@@ -41,8 +41,16 @@ def review_asset(
     model: ReviewModel,
     *,
     journal: Journal | None = None,
+    supporting_material: str = "",
+    additional_assets: tuple[AssetSource, ...] = (),
+    google_drive_link_count: int = 0,
 ) -> ReviewResult:
-    """Analyze one immutable asset/catalog pair. Raise ReviewError on execution failure."""
+    """Analyze the uploaded assets against the captured catalog."""
+
+    regulatory = {
+        code for code, policy in catalog.policies.items() if policy["kind"] == PolicyKind.REGULATORY
+    }
+    manual_asset_review_required = bool(google_drive_link_count or additional_assets)
 
     def stage[T](
         name: Stage,
@@ -66,8 +74,16 @@ def review_asset(
             "bytes": len(asset.content),
             "sha256": sha256(asset.content).hexdigest(),
             "model": model.name,
+            **({"supporting_material_included": True} if supporting_material.strip() else {}),
+            **({"google_drive_link_count": google_drive_link_count}
+               if google_drive_link_count else {}),
+            **({"additional_files": [
+                {"filename": file.filename, "media_type": file.media_type,
+                 "bytes": len(file.content), "sha256": sha256(file.content).hexdigest()}
+                for file in additional_assets
+            ]} if additional_assets else {}),
         },
-        lambda: extract(asset, model),
+        lambda: extract_materials(asset, model, supporting_material, additional_assets),
         lambda result: StepRecord(json_object({
             "blocks": [asdict(block) for block in result.blocks],
             "page_count": result.page_count,
@@ -87,7 +103,7 @@ def review_asset(
                     raise ReviewError("invalid_catalog", "A captured rule is outside the scope.")
         return identify_policy_triggers(document, catalog)
 
-    stage(
+    policies = stage(
         Stage.IDENTIFY_POLICIES,
         json_object({
             "content_stage": Stage.EXTRACT_CONTENT.value,
@@ -127,7 +143,10 @@ def review_asset(
         }), [quote for item in result for quote in [*item.triggers, *item.exact_copy]]),
     )
     def record_context(result: ContextResult) -> StepRecord:
-        items: list[Issue | Coverage] = [*result.issues, *result.policies, *result.disclosures]
+        items: list[Issue | Coverage | PolicyInteraction] = [
+            *result.issues, *result.policies, *result.disclosures, *result.policy_interactions,
+            *result.claims,
+        ]
         return StepRecord(
             json_object(asdict(result)), [quote for item in items for quote in item.evidence],
         )
@@ -140,7 +159,7 @@ def review_asset(
             "policy_codes": sorted(catalog.policies),
             "product_revision_id": catalog.revision_id,
         }),
-        lambda: check_context(document, catalog, scope, terms, disclosures, model),
+        lambda: check_context(document, catalog, scope, terms, disclosures, policies, model),
         record_context,
     )
 
@@ -156,7 +175,8 @@ def review_asset(
             )
             unique.setdefault(signature, issue)
         return tuple(sorted(unique.values(), key=lambda issue: (
-            SEVERITY_ORDER[issue.severity], issue.uncertainty is not None, issue.title.casefold(),
+            issue.policy_code not in regulatory, SEVERITY_ORDER[issue.severity],
+            issue.uncertainty is not None, issue.title.casefold(),
         )))
 
     findings = stage(
@@ -179,18 +199,53 @@ def review_asset(
             item.key for item in [*contextual.policies, *contextual.disclosures]
             if item.status in {"uncertain", "unverified"}
         ]
+        regulatory_blockers = sorted({
+            item.key for item in contextual.policies if item.key in regulatory
+            and (item.status not in {"satisfied", "not_triggered"} or document.unreadable_pages)
+        } | {
+            item.policy_code for item in findings
+            if item.policy_code is not None and item.policy_code in regulatory
+        } | {
+            item.regulatory_code for item in contextual.policy_interactions
+            if item.status == "possible_conflict"
+        })
+        internal_conflicts = sorted({
+            item.internal_code for item in contextual.policy_interactions
+            if item.status == "conflict"
+        })
         notes = []
+        exception_notes = []
+        if regulatory_blockers:
+            notes.append("Resolve the regulatory requirements before approving this version.")
+        for interaction in contextual.policy_interactions:
+            regulation, internal = interaction.regulatory_code, interaction.internal_code
+            if interaction.status == "exception":
+                exception_notes.append(
+                    f"Internal exception: {internal} permits wording required by {regulation}."
+                )
+            else:
+                label = "Policy conflict" if interaction.status == "conflict" else (
+                    "Possible policy conflict"
+                )
+                notes.append(
+                    f"{label}: {regulation} governs. Review {internal} and document any deviation."
+                )
         if document.unreadable_pages:
             notes.append("Verify unreadable copy against the original asset.")
+        if google_drive_link_count:
+            notes.append("Open and review all Google Drive links before approving.")
+        if additional_assets:
+            notes.append("Verify requirements and disclosure placement in each uploaded file.")
         if unresolved:
             notes.append("Resolve uncertain or unverified requirements in the contextual step.")
-        if contextual.rejected_issues or contextual.invalid_assessments:
-            notes.append("Review model outputs that could not be substantiated.")
         uncertain = sum(item.uncertainty is not None for item in findings)
         if uncertain:
             notes.append("Verify findings that carry uncertainty.")
         if not catalog.policies:
             notes.append("The captured catalog has no in-scope policies.")
+        diagnostics = []
+        if contextual.rejected_issues or contextual.invalid_assessments:
+            diagnostics.append("See the contextual stage for discarded model outputs.")
         return json_object({
             "assessment": (
                 "issues_found" if findings else
@@ -205,8 +260,11 @@ def review_asset(
                 else "Automated checks detected no issues."
             ),
             "unresolved_requirements": unresolved,
+            "regulatory_blockers": regulatory_blockers,
+            "internal_conflicts": internal_conflicts,
             "unreadable_pages": list(document.unreadable_pages),
-            "reviewer_notes": notes,
+            **({"manual_asset_review_required": True} if manual_asset_review_required else {}),
+            "reviewer_notes": [*notes, *exception_notes, *diagnostics],
         })
 
     summary = stage(

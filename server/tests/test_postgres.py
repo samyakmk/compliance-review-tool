@@ -23,7 +23,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from test_review_engine import ScriptedModel, coverage, proposal
 
-from app import demo_drafts
+from app import demo_drafts, demo_reset
 from app.auth import (
     AccessDenied,
     MissingRecord,
@@ -32,7 +32,14 @@ from app.auth import (
     authenticate,
     rotate_token,
 )
-from app.catalog import current_policies, current_products, publish_policy, publish_product
+from app.catalog import (
+    CATALOG_LOCK,
+    PolicyPublication,
+    current_policies,
+    current_products,
+    publish_policy,
+    publish_product,
+)
 from app.data import (
     Campaign,
     Upload,
@@ -44,10 +51,10 @@ from app.data import (
     revise_submission,
 )
 from app.db import create_database_engine, parse_postgres_url
-from app.demo import seed_demo_submissions
+from app.demo import EXAMPLES, DemoVersion, demo_inputs, finish_demo_run, seed_demo_submissions
 from app.engine import worker
 from app.engine.provider import OpenAIReviewModel
-from app.engine.types import ENGINE_VERSION, ReviewError, StructuredOutput
+from app.engine.types import ENGINE_VERSION, Journal, ReviewError, Scope, StructuredOutput
 from app.engine.worker import (
     execute_review,
     process_next_review,
@@ -69,7 +76,13 @@ from app.models import (
     Disposition,
     Evidence,
     Finding,
+    JsonObject,
+    MarketingClaim,
+    OrganizationKind,
     Outcome,
+    PolicyKind,
+    ReviewMode,
+    ReviewRequest,
     ReviewRun,
     ReviewStep,
     Role,
@@ -80,6 +93,7 @@ from app.models import (
     Submission,
     SubmissionVersion,
 )
+from app.review_requests import request_digest
 from app.reviews import (
     FindingInput,
     fail_review,
@@ -97,7 +111,7 @@ from app.reviews import (
     start_review,
     start_step,
 )
-from app.seed import POLICIES, PRODUCTS, SeedResult, seed_reference_data
+from app.seed import LEGACY_POLICIES, POLICIES, PRODUCTS, SeedResult, seed_reference_data
 
 GROWTH = "growth@clearpath.example"
 AFFILIATE = "affiliate@clearpath.example"
@@ -154,7 +168,7 @@ def test_migrations_and_seed(postgres: tuple[sessionmaker[Session], Config]) -> 
     factory, config = postgres
     command.check(config)
     with factory.begin() as session:
-        assert seed_reference_data(session) == SeedResult(3, 8)
+        assert seed_reference_data(session) == SeedResult(3, 11)
         assert seed_reference_data(session) == SeedResult(0, 0)
         products = {product.category: revision for product, revision in current_products(session)}
         assert set(products) == set(Category)
@@ -164,7 +178,7 @@ def test_migrations_and_seed(postgres: tuple[sessionmaker[Session], Config]) -> 
         assert products[Category.PERSONAL_LOAN].terms["fixed_apr_min"]["value"] == 699
         assert products[Category.CREDIT_CARD].terms["cash_back"]["value"] == 200
         assert products[Category.MORTGAGE_PREQUALIFICATION].terms["rate_lock"]["value"] is False
-        assert len(current_policies(session)) == 8
+        assert len(current_policies(session)) == 11
         assert session.scalar(select(func.count()).select_from(Account)) == 5
 
     command.downgrade(config, "0001_baseline")
@@ -173,7 +187,90 @@ def test_migrations_and_seed(postgres: tuple[sessionmaker[Session], Config]) -> 
     command.upgrade(config, "head")
     command.check(config)
     with factory.begin() as session:
-        assert seed_reference_data(session) == SeedResult(3, 8)
+        assert seed_reference_data(session) == SeedResult(3, 11)
+
+
+def test_legacy_demo_refresh_appends_while_preserving_history(
+    postgres: tuple[sessionmaker[Session], Config],
+) -> None:
+    factory, _ = postgres
+    with factory.begin() as session:
+        seed_reference_data(session)
+        # Use the same catalog shapes and receipts as demos from earlier releases.
+        growth, _ = _login(session, GROWTH)
+        reviewer, _ = _login(session, REVIEWER)
+        admin, _ = _login(session, ADMIN)
+        for policy in LEGACY_POLICIES:
+            if policy.code in {"DSC-01", "CLM-02", "MQ-01"}:
+                publish_policy(session, admin, policy)
+        custom = publish_policy(session, admin, replace(POLICIES[6], requirement="Custom rule."))
+        pending_card = PRODUCTS[1]
+        old_claims: dict[str, MarketingClaim] = {
+            **pending_card.claims,
+            "no-annual-fee": {
+                "text": "$0 annual fee.", "condition": "Describe the annual fee only.",
+            },
+        }
+        legacy_product = publish_product(session, admin, replace(pending_card, claims=old_claims))
+        card = next(p for p, _ in current_products(session) if p.category == Category.CREDIT_CARD)
+        example = next(x for x in EXAMPLES if x.key == "daily-essentials")
+        scope = Scope(Channel.PAID_SOCIAL, OrganizationKind.INTERNAL_TEAM)
+        campaign = replace(CAMPAIGN, channel=scope.channel, title=example.title)
+        upload, model = demo_inputs(example, example.versions[0])
+        first = create_submission(session, growth, card.id, campaign, upload)
+        old_run = queue_initial_review(
+            session, growth, first.id, engine_version="clearpath-review-v1-seed",
+        )
+        key = "clearpath-demo-v1-daily-essentials"
+        session.add(ReviewRequest(
+            actor_id=growth.id, key=key, run_id=old_run.id,
+            request_digest=request_digest({"example": key}, upload),
+        ))
+        finish_demo_run(
+            session, reviewer, old_run, scope, upload, model, example.versions[0],
+            record_outcome=True,
+        )
+        prior_creative = DemoVersion("daily-essentials-v2.png")
+        prior_upload, prior_model = demo_inputs(example, prior_creative)
+        prior = revise_submission(
+            session, growth, first.submission_id, campaign, prior_upload, base_version_id=first.id,
+        )
+        prior_run = queue_initial_review(
+            session, growth, prior.id, engine_version="clearpath-review-v1-seed",
+        )
+        finish_demo_run(
+            session, reviewer, prior_run, scope, prior_upload, prior_model, prior_creative,
+            record_outcome=False,
+        )
+        # Simulate a historical approval from before the regulatory gate.
+        old_approval = Decision(
+            version_id=prior.id, reviewer_id=reviewer.id, outcome=Outcome.APPROVED,
+            reason="Original example approval.", run_id=prior_run.id,
+        )
+        session.add(old_approval)
+        assert old_run.product_revision_id == legacy_product.id
+
+        assert seed_reference_data(session) == SeedResult(1, 3)
+        assert seed_demo_submissions(session) == 9
+        assert seed_demo_submissions(session) == 0
+        assert seed_reference_data(session) == SeedResult(0, 0)
+        corrected, reviewed_prior, reviewed_first = list_versions(
+            session, reviewer, first.submission_id,
+        )
+        assert [item.number for item in (corrected, reviewed_prior, reviewed_first)] == [3, 2, 1]
+        approved_asset = read_asset(session, reviewer, corrected.id)
+        assert approved_asset.filename == "daily-essentials-approved.png"
+        assert [d.outcome for d in list_decisions(session, reviewer, corrected.id)] == [
+            Outcome.APPROVED,
+        ]
+        prior_decisions = list_decisions(session, reviewer, reviewed_prior.id)
+        assert {d.outcome for d in prior_decisions} == {Outcome.APPROVED, Outcome.CHANGES_REQUESTED}
+        assert old_approval.id in {d.id for d in prior_decisions}
+        assert read_asset(session, reviewer, prior.id).content == prior_upload.content
+        original = read_review(session, reviewer, prior.id, prior_run.id)
+        assert original.product.id == legacy_product.id
+        current_published = {policy.code: r.id for policy, r in current_policies(session)}
+        assert current_published[POLICIES[6].code] == custom.id
 
 
 def test_versioned_review_lifecycle(postgres: tuple[sessionmaker[Session], Config]) -> None:
@@ -194,7 +291,7 @@ def test_versioned_review_lifecycle(postgres: tuple[sessionmaker[Session], Confi
         )
         assign_reviewer(session, reviewer, first.submission_id, reviewer.id)
         run = queue_review(session, reviewer, first.id, engine_version="test-v1")
-        assert set(run.policies) == {"CLM-02", "DSC-01", "PL-01"}
+        assert set(run.policies) == {"CLM-02", "DSC-01", "PL-01", "REG-Z24"}
         with pytest.raises(StateConflict):
             queue_review(session, reviewer, first.id, engine_version="test-v1")
 
@@ -217,7 +314,13 @@ def test_versioned_review_lifecycle(postgres: tuple[sessionmaker[Session], Confi
                 with pytest.raises(ValueError, match="captured catalog"):
                     record_finding(session, run.id, stage, replace(suggestion, policy_code="MQ-01"))
                 finding = record_finding(session, run.id, stage, suggestion)
-            finish_step(session, run.id, stage, {"done": True}, [EVIDENCE])
+            output: JsonObject = {"done": True}
+            if stage == Stage.EXTRACT_CONTENT:
+                output["unreadable_pages"] = []
+            elif stage == Stage.CHECK_MISLEADING_CONTENT:
+                output["policies"] = [{"key": "REG-Z24", "status": "satisfied"}]
+            finish_step(session, run.id, stage, output, [EVIDENCE])
+        # Older saved attempts recorded regulatory dispositions only in the stage result.
         finish_review(session, run.id, {"finding_count": 1})
 
     with factory.begin() as session:
@@ -368,7 +471,7 @@ async def test_authentication_roles_and_asset_scope(
             UPLOAD,
         )
         review = queue_review(session, reviewer, affiliate_version.id, engine_version="test")
-        assert set(review.policies) == {"CLM-02", "DSC-01", "CLM-03", "SOC-01", "AFF-01"}
+        assert set(review.policies) == {"CLM-02", "DSC-01", "CLM-03", "SOC-01", "AFF-01", "REG-Z16"}
         assert [s.id for s in list_submissions(session, growth)] == [owned.submission_id]
         assert len(list_submissions(session, reviewer)) == 2
         with pytest.raises(MissingRecord):
@@ -582,6 +685,278 @@ def _submission_form(factory: sessionmaker[Session]) -> tuple[dict[str, str], di
 
 def _bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.mark.anyio
+async def test_regulatory_approval_and_override_gate(
+    postgres: tuple[sessionmaker[Session], Config],
+) -> None:
+    factory, _ = postgres
+    form, tokens = _submission_form(factory)
+    qualifier = "Offer terms may change."
+    regulation = PolicyPublication(
+        code="QA-REG", kind=PolicyKind.REGULATORY, title="Offer wording", source="Test rule",
+        requirement=f"Every offer email must contain the exact sentence '{qualifier}'",
+        category=Category.PERSONAL_LOAN, channel=Channel.EMAIL,
+        organization_kind=OrganizationKind.INTERNAL_TEAM,
+    )
+    with factory.begin() as session:
+        admin = authenticate(session, tokens[ADMIN])
+        assert admin is not None
+        publish_policy(session, admin, regulation)
+        publish_policy(session, admin, replace(
+            regulation, code="QA-INT", kind=PolicyKind.INTERNAL, title="Brand copy",
+            requirement=f"Never use the sentence '{qualifier}' in an email.",
+        ))
+    model = ScriptedModel({
+        "issues": [],
+        "policy_assessments": [
+            coverage(code) for code in ("CLM-02", "DSC-01", "PL-01", "REG-Z24")
+        ],
+        "disclosure_assessments": [coverage(key) for key in ("eligibility", "rate-qualification")],
+    })
+    reviewer = _bearer(tokens[REVIEWER])
+    submitter = _bearer(tokens[GROWTH])
+    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as c:
+        response = await c.post(
+            "/api/submissions", data=form, headers={**submitter, "Idempotency-Key": "original"},
+            files={"file": ("offer.txt", b"Explore your offer.", "text/plain")},
+        )
+        assert response.status_code == 202, response.text
+        first = response.json()
+        assert process_next_review(factory, model=model)
+        base = f"/api/versions/{first['version_id']}"
+        execution = (await c.get(f"{base}/reviews/{first['run_id']}", headers=reviewer)).json()
+        assert execution["run"]["summary"]["regulatory_blockers"] == ["QA-REG"]
+        finding = next(item for item in execution["findings"] if item["policy_code"] == "QA-REG")
+        approval = {"outcome": "approved", "reason": "Reviewed the captured requirements."}
+        dismissal = {"disposition": "dismissed", "reason": "Brand copy review.",
+                     "expected_override_id": None}
+        denied = await c.post(f"{base}/decisions", headers=reviewer, json=approval)
+        assert denied.status_code == 409
+        changed_severity = await c.post(
+            f"{base}/reviews/{first['run_id']}/assessments",
+            headers={**reviewer, "Idempotency-Key": "reg-severity"},
+            json={
+                "target": f"finding:{finding['id']}", "judgment": "use_automation",
+                "reason": "The placement is limited to this fictional test campaign.",
+                "finding_severity": "low", "expected_assessment_id": None,
+            },
+        )
+        assert changed_severity.status_code == 201, changed_severity.text
+        detail = await c.get(f"/api/submissions/{first['submission_id']}", headers=reviewer)
+        assert detail.json()["severity"] == "low"
+        dismissed = await c.post(
+            f"{base}/findings/{finding['id']}/overrides", json=dismissal,
+            headers={**reviewer, "Idempotency-Key": "reg-dismissal"},
+        )
+        assert dismissed.status_code == 201
+        # Dismissing the finding does not resolve a separate policy assessment.
+        execution = (await c.get(f"{base}/reviews/{first['run_id']}", headers=reviewer)).json()
+        assert execution["dismissed_finding_ids"] == [finding["id"]]
+        assert [item["target"] for item in execution["approval_issues"]] == ["policy:QA-REG"]
+
+        with factory.begin() as session:
+            growth = authenticate(session, tokens[GROWTH])
+            assert growth is not None
+            version, run = queue_revision(
+                session, growth, UUID(first["submission_id"]), CAMPAIGN,
+                Upload("offer.txt", "text/plain", f"Explore your offer.\n{qualifier}".encode()),
+            )
+        assert process_next_review(factory, model=model)
+        base = f"/api/versions/{version.id}"
+        execution = (await c.get(f"{base}/reviews/{run.id}", headers=reviewer)).json()
+        assert execution["run"]["summary"]["regulatory_blockers"] == []
+        assert execution["run"]["summary"]["internal_conflicts"] == ["QA-INT"]
+        finding = next(item for item in execution["findings"] if item["policy_code"] == "QA-INT")
+        held = await c.post(f"{base}/decisions", headers=reviewer, json=approval)
+        assert held.status_code == 409 and "deviating" in held.text
+        recorded = await c.post(
+            f"{base}/findings/{finding['id']}/overrides",
+            json={**dismissal, "reason": "Keep the sentence required by QA-REG."},
+            headers={**reviewer, "Idempotency-Key": "internal-exception"},
+        )
+        assert recorded.status_code == 201, recorded.text
+        approved = await c.post(f"{base}/decisions", headers=reviewer, json=approval)
+        assert approved.status_code == 201, approved.text
+        with factory() as session:
+            decision = session.get_one(Decision, UUID(approved.json()["id"]))
+            assert decision.run_id == run.id
+
+        with factory.begin() as session:
+            admin = authenticate(session, tokens[ADMIN])
+            assert admin is not None
+            publish_policy(session, admin, replace(regulation, title="Revised offer wording"))
+        stale = await c.post(
+            f"{base}/decisions", headers={**reviewer, "Idempotency-Key": "stale-catalog"},
+            json={**approval, "run_id": str(run.id)},
+        )
+        assert stale.status_code == 409 and "catalog changed" in stale.text
+        rerun = await c.post(
+            f"{base}/reviews", headers={**reviewer, "Idempotency-Key": "new-attempt"},
+        )
+        assert rerun.status_code == 202
+        held = await c.post(
+            f"{base}/decisions", headers={**reviewer, "Idempotency-Key": "queued-review"},
+            json=approval,
+        )
+        assert held.status_code == 409
+        assert process_next_review(factory, model=model)
+        old = await c.post(
+            f"{base}/decisions", headers={**reviewer, "Idempotency-Key": "old-attempt"},
+            json={**approval, "run_id": str(run.id)},
+        )
+        assert old.status_code == 409 and "latest review attempt" in old.text
+
+
+@pytest.mark.anyio
+async def test_supervisor_resolves_checks_and_rechecks_stale_catalog(
+    postgres: tuple[sessionmaker[Session], Config],
+) -> None:
+    factory, _ = postgres
+    form, tokens = _submission_form(factory)
+    supplementary = "This offer is subject to credit approval."
+    form["context"] = json.dumps({"supporting_material": supplementary})
+    model = ScriptedModel({
+        "issues": [],
+        "policy_assessments": [
+            *(coverage(code) for code in ("CLM-02", "DSC-01", "PL-01")),
+            coverage("REG-Z24", "uncertain", block="0-L1", quote="No origination fee"),
+        ],
+        "disclosure_assessments": [coverage(key) for key in ("eligibility", "rate-qualification")],
+        "claims": [
+            {
+                "evidence": {"block_id": "support-L1", "quote": supplementary},
+                "status": "satisfied", "explanation": "The companion copy states the condition.",
+                "policy_codes": ["CLM-02"], "product_refs": [],
+            },
+            {
+                "evidence": {"block_id": "0-L1", "quote": "Everyone qualifies"},
+                "status": "satisfied", "explanation": "Invented model quote.",
+                "policy_codes": ["CLM-02"], "product_refs": [],
+            },
+        ],
+    })
+    reviewer = _bearer(tokens[REVIEWER])
+    submitter = _bearer(tokens[GROWTH])
+    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as c:
+        original = await c.post(
+            "/api/submissions", data=form, headers={**submitter, "Idempotency-Key": "supervision"},
+            files={"file": ("offer.txt", b"No origination fee.", "text/plain")},
+        )
+        assert original.status_code == 202, original.text
+        accepted = original.json()
+        base = f"/api/versions/{accepted['version_id']}"
+        detail = f"/api/submissions/{accepted['submission_id']}"
+        run = f"{base}/reviews/{accepted['run_id']}"
+        assert process_next_review(factory, model=model)
+        before = (await c.get(run, headers=reviewer)).json()
+        checks = {item["target"]: item for item in before["items"]}
+        assert checks["source:support-L1"]["explanation"] == supplementary
+        assert checks["claim:0"]["evidence"] == [
+            {"locator": "supporting material, line 1", "quote": supplementary},
+        ]
+        assert "claim:1" not in checks
+        assert checks["policy:REG-Z24"]["status"] == "uncertain"
+        assert (await c.get(detail, headers=reviewer)).json()["needs_verification"]
+
+        approval = {"outcome": "approved", "reason": "Verified the original and applicable terms."}
+        held = await c.post(f"{base}/decisions", json=approval, headers=reviewer)
+        assert held.status_code == 409
+        correction = {
+            "target": "policy:REG-Z24", "judgment": "cleared", "expected_assessment_id": None,
+            "reason": "I confirmed that the submitted copy carries no rate or payment teaser.",
+            "evidence": "Original asset line 1: No origination fee.",
+        }
+        key = {"Idempotency-Key": "manual-verification"}
+        forbidden = await c.post(
+            f"{run}/assessments", json=correction, headers={**submitter, **key},
+        )
+        assert forbidden.status_code == 403
+        saved = await c.post(f"{run}/assessments", json=correction, headers={**reviewer, **key})
+        assert saved.status_code == 201, saved.text
+        assert (await c.post(
+            f"{run}/assessments", json=correction, headers={**reviewer, **key},
+        )).json() == saved.json()
+        conflict = await c.post(
+            f"{run}/assessments", json=correction,
+            headers={**reviewer, "Idempotency-Key": "stale-assessment"},
+        )
+        assert conflict.status_code == 409
+        after = (await c.get(run, headers=reviewer)).json()
+        assert before["steps"] == after["steps"] and before["findings"] == after["findings"]
+        assert after["approval_issues"] == []
+        assert after["review_state_id"] == saved.json()["id"]
+        stale_decision = await c.post(
+            f"{base}/decisions", headers=reviewer,
+            json={**approval, "expected_review_state_id": None},
+        )
+        assert stale_decision.status_code == 409 and "reviewer changed" in stale_decision.text
+        approved = await c.post(
+            f"{base}/decisions", headers={**reviewer, "Idempotency-Key": "approve-current"},
+            json={**approval, "expected_review_state_id": after["review_state_id"]},
+        )
+        assert approved.status_code == 201, approved.text
+        assert not (await c.get(detail, headers=reviewer)).json()["approval_needs_review"]
+
+        with factory.begin() as session:
+            admin = authenticate(session, tokens[ADMIN])
+            assert admin is not None
+            publish_product(session, admin, replace(PRODUCTS[0], terms={
+                **PRODUCTS[0].terms, "principal_max": {"value": 25_000, "unit": "USD"},
+            }))
+        reopened = (await c.get(detail, headers=reviewer)).json()
+        assert reopened["catalog_stale"] and reopened["approval_needs_review"]
+        assert reopened["outcome"] == "approved"
+        stale_catalog = await c.post(
+            f"{base}/decisions", json=approval,
+            headers={**reviewer, "Idempotency-Key": "stale-product"},
+        )
+        assert stale_catalog.status_code == 409 and "catalog changed" in stale_catalog.text
+        queued = await c.post(
+            f"{base}/reviews", headers={**reviewer, "Idempotency-Key": "fresh-attempt"},
+        )
+        assert queued.status_code == 202, queued.text
+        rerun_id = queued.json()["run_id"]
+        with factory.begin() as session:
+            fail_review(session, UUID(rerun_id), "Fictional provider failure.")
+        failed = (await c.get(detail, headers=reviewer)).json()
+        assert failed["run_status"] == "failed" and failed["approval_needs_review"]
+        assert not failed["catalog_stale"]
+        assessment = await c.post(
+            f"{base}/reviews/{rerun_id}/assessments",
+            headers={**reviewer, "Idempotency-Key": "manual-after-failure"},
+            json={**correction, "target": "summary"},
+        )
+        assert assessment.status_code == 201, assessment.text
+        confirmed = await c.post(
+            f"{base}/decisions", headers={**reviewer, "Idempotency-Key": "approve-after-verifying"},
+            json={
+                **approval, "run_id": rerun_id, "expected_review_state_id": assessment.json()["id"],
+            },
+        )
+        assert confirmed.status_code == 201, confirmed.text
+        assert not (await c.get(detail, headers=reviewer)).json()["approval_needs_review"]
+
+        with factory.begin() as session:
+            specialist = Account(
+                email="specialist@clearpath.example", display_name="Specialist",
+                role=Role.REVIEWER,
+            )
+            session.add(specialist)
+            session.flush()
+        escalated = await c.post(
+            f"{base}/decisions", headers={**reviewer, "Idempotency-Key": "specialist-handoff"},
+            json={
+                "outcome": "escalated", "reason": "Confirm the current product wording.",
+                "handoff_reviewer_id": str(specialist.id), "expected_reviewer_id": None,
+            },
+        )
+        assert escalated.status_code == 201, escalated.text
+        row = (await c.get(detail, headers=reviewer)).json()
+        assert row["outcome"] == "escalated" and row["reviewer_name"] == "Specialist"
+        audit_events = (await c.get(f"{detail}/audit", headers=reviewer)).json()
+        assert any(item["action"] == "reviewer_assigned" for item in audit_events)
 
 
 @pytest.mark.anyio
@@ -928,6 +1303,88 @@ def test_worker_retries_a_transient_failure_after_persisting_partial_results(
         assert retry.status is RunStatus.SUCCEEDED and retry.summary
 
 
+@pytest.mark.anyio
+async def test_submission_and_revision_with_multiple_files_and_drive_links(
+    postgres: tuple[sessionmaker[Session], Config],
+) -> None:
+    factory, _ = postgres
+    form, tokens = _submission_form(factory)
+    growth = _bearer(tokens[GROWTH])
+    reviewer = _bearer(tokens[REVIEWER])
+    affiliate = _bearer(tokens[AFFILIATE])
+    drive = "https://drive.google.com/drive/folders/example?resourcekey=example"
+    doc = "https://docs.google.com/document/d/example/edit?usp=sharing"
+    files = [
+        ("file", ("intro.txt", b"Explore your offer.", "text/plain")),
+        ("file", ("terms.txt", b"Borrow up to $70,000.", "text/plain")),
+    ]
+    links = [("google_drive_url", (None, drive)), ("google_drive_url", (None, doc))]
+    model = ScriptedModel({"issues": [], "policy_assessments": [], "disclosure_assessments": []})
+    transport = ASGITransport(app=create_app())
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        headers = {**growth, "Idempotency-Key": "mixed-assets"}
+        invalid = await client.post("/api/submissions", headers=headers, data=form, files=[
+            ("google_drive_url", (None, "https://drive.google.com.example.com/file/d/example")),
+        ])
+        assert invalid.status_code == 422
+        too_many = await client.post(
+            "/api/submissions", headers=headers, data=form, files=[links[0]] * 11,
+        )
+        assert too_many.status_code == 422
+        materials_form = {**form, "google_drive_url": [drive, doc]}
+        mixed = await client.post("/api/submissions", headers=headers, data=materials_form,
+                                  files=files)
+        assert mixed.status_code == 202, mixed.text
+        receipt = mixed.json()
+        replay = await client.post("/api/submissions", headers=headers, data=materials_form,
+                                   files=files)
+        assert replay.json() == receipt
+        changed = await client.post(
+            "/api/submissions", headers=headers, data=form, files=[*files, links[1]],
+        )
+        assert changed.status_code == 409
+
+        submission_url = f"/api/submissions/{receipt['submission_id']}"
+        detail = (await client.get(submission_url, headers=reviewer)).json()
+        assert detail["google_drive_links"] == [drive, doc]
+        assert [item["filename"] for item in detail["files"]] == ["intro.txt", "terms.txt"]
+        assert not detail["google_drive_only"]
+        filepath = f"/api/versions/{receipt['version_id']}/assets/{detail['files'][1]['id']}"
+        assert (await client.get(filepath, headers=growth)).content == b"Borrow up to $70,000."
+        assert (await client.get(filepath, headers=affiliate)).status_code == 404
+        assert (await client.get(submission_url, headers=affiliate)).status_code == 404
+
+        assert process_next_review(factory, model=model)
+        execution_url = receipt["progress_url"].removesuffix("/progress")
+        review = (await client.get(execution_url, headers=reviewer)).json()
+        assert review["run"]["status"] == "succeeded"
+        assert any(item["target"] == "summary" for item in review["approval_issues"])
+        assert any(
+            anchor["locator"] == "File 2 · line 1"
+            for finding in review["findings"] for anchor in finding["evidence"]
+        )
+
+        revision_form = {key: form[key] for key in ("title", "channel", "audience", "context")}
+        revision = await client.post(
+            f"{submission_url}/versions", headers={**growth, "Idempotency-Key": "link-only"},
+            data={**revision_form, "base_version_id": receipt["version_id"]}, files=[links[1]],
+        )
+        assert revision.status_code == 202, revision.text
+        new = revision.json()
+        assert process_next_review(factory, model=model)
+        assert len(model.requests) == 1
+        execution_url = new["progress_url"].removesuffix("/progress")
+        review = (await client.get(execution_url, headers=reviewer)).json()
+        assert review["run"]["error"].startswith("manual_review_required:")
+        history = (await client.get(f"{submission_url}/versions", headers=growth)).json()
+        assert history[0]["google_drive_only"] and not history[0]["files"]
+        assert history[0]["google_drive_links"] == [doc]
+        assert history[1]["files"] == detail["files"]
+        assert history[1]["google_drive_links"] == [drive, doc]
+        wrong_version_path = filepath.replace(receipt["version_id"], new["version_id"])
+        assert (await client.get(wrong_version_path, headers=growth)).status_code == 404
+
+
 @pytest.mark.skipif(
     os.environ.get("CLEARPATH_LIVE_OPENAI") != "1",
     reason="Set CLEARPATH_LIVE_OPENAI=1 to test the real OpenAI-backed FastAPI workflow.",
@@ -1000,6 +1457,108 @@ async def test_live_api_submission(postgres: tuple[sessionmaker[Session], Config
             item["id"] for item in execution["findings"]
         }
     print(f"Live FastAPI review persisted {len(steps)} stages and {len(findings)} findings.")
+
+
+@pytest.mark.anyio
+@pytest.mark.skipif(
+    os.environ.get("CLEARPATH_LIVE_OPENAI") != "1",
+    reason="Set CLEARPATH_LIVE_OPENAI=1 to run the opt-in OpenAI evaluation.",
+)
+async def test_live_policy_revision_changes_review_of_the_same_asset(
+    postgres: tuple[sessionmaker[Session], Config],
+) -> None:
+    factory, _ = postgres
+    form, tokens = _submission_form(factory)
+    reviewer, admin, submitter = (_bearer(tokens[email]) for email in (REVIEWER, ADMIN, GROWTH))
+    library = "/api/policy-library/policies"
+    code = "PL-EMAIL-CAP"
+    advertised = b"Borrow up to $35,000.\nLoans are subject to eligibility and credit approval."
+    policy = {
+        "code": code, "title": "Personal loan cap for internal email", "kind": "internal",
+        "source": "Fictional ClearPath email standard", "category": "personal_loan",
+        "channel": "email", "organization_kind": "internal_team",
+    }
+    transport = ASGITransport(app=create_app())
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        async def publish(expected_revision: int, cap: str) -> str:
+            response = await client.post(library, headers=admin, json={
+                **policy, "expected_revision": expected_revision,
+                "requirement": f"The advertised personal loan amount may not exceed {cap}.",
+            })
+            assert response.status_code == 201, response.text
+            return str(response.json()["id"])
+
+        original_id = await publish(0, "$35,000")
+        queued = await client.post(
+            "/api/submissions", headers={**submitter, "Idempotency-Key": "original-cap"},
+            data=form, files={"file": ("loan.txt", advertised, "text/plain")},
+        )
+        assert queued.status_code == 202, queued.text
+        version_id = queued.json()["version_id"]
+        reviews = f"/api/versions/{version_id}/reviews"
+
+        async def execute_and_read(run_id: str) -> dict[str, object]:
+            assert await asyncio.to_thread(process_next_review, factory)
+            response = await client.get(f"{reviews}/{run_id}", headers=reviewer)
+            assert response.status_code == 200
+            detail = response.json()
+            run = detail["run"]
+            assert run["status"] == "succeeded", run["error"]
+            coverage = detail["steps"][Stage.CHECK_MISLEADING_CONTENT - 1]["result"]["policies"]
+            assessment = run["summary"]["assessment"]
+            print(
+                f"cap attempt {run['attempt']}: {assessment}; "
+                f"{[(item['key'], item['status']) for item in coverage]}; "
+                f"findings={[item['policy_code'] for item in detail['findings']]}"
+            )
+            return {
+                "snapshot": run["policies"].get(code),
+                "coverage": {item["key"]: item["status"] for item in coverage}.get(code),
+                "assessment": assessment,
+                "product_revision": detail["product"]["id"],
+                "quotes": [
+                    evidence["quote"] for item in detail["findings"] if item["policy_code"] == code
+                    for evidence in item["evidence"]
+                ],
+                "detail": detail,
+            }
+
+        async def request_rerun(key: str) -> str:
+            response = await client.post(reviews, headers={**reviewer, "Idempotency-Key": key})
+            assert response.status_code == 202, response.text
+            return str(response.json()["run_id"])
+
+        # Publish while the original is pending to exercise the worker's queue-time snapshot.
+        stricter_id = await publish(1, "$25,000")
+        original = await execute_and_read(queued.json()["run_id"])
+        stricter = await execute_and_read(await request_rerun("stricter-cap"))
+        retired = await client.post(
+            f"{library}/{code}/retire", headers=admin, json={"expected_revision": 2},
+        )
+        assert retired.status_code == 201, retired.text
+        after_retirement = await execute_and_read(await request_rerun("retired-cap"))
+
+        assert isinstance(original["snapshot"], dict)
+        assert original["snapshot"]["revision_id"] == original_id
+        assert isinstance(stricter["snapshot"], dict)
+        assert stricter["snapshot"]["revision_id"] == stricter_id
+        assert after_retirement["snapshot"] is None
+        assert original["product_revision"] == stricter["product_revision"]
+        assert stricter["product_revision"] == after_retirement["product_revision"]
+        assert original["coverage"] == "satisfied"
+        assert stricter["coverage"] == "issue"
+        assert isinstance(stricter["quotes"], list)
+        assert any("$35,000" in quote for quote in stricter["quotes"])
+        assert after_retirement["coverage"] is None
+        old = await client.get(f"{reviews}/{queued.json()['run_id']}", headers=reviewer)
+        assert old.status_code == 200 and old.json() == original["detail"]
+        download = await client.get(f"/api/versions/{version_id}/asset", headers=submitter)
+        assert download.status_code == 200 and download.content == advertised
+    with factory() as session:
+        assert session.scalar(select(func.count()).select_from(Decision)) == 0
+    assert (original["assessment"], after_retirement["assessment"]) == (
+        "no_issues_detected", "no_issues_detected",
+    )
 
 
 @pytest.mark.anyio
@@ -1113,7 +1672,10 @@ async def test_throughput_uses_persisted_attempts_and_decisions(
 
     model = ScriptedModel({
         "issues": [],
-        "policy_assessments": [coverage(code) for code in ("CLM-02", "PL-01", "DSC-01")],
+        "policy_assessments": [
+            *(coverage(code) for code in ("CLM-02", "PL-01", "DSC-01")),
+            coverage("REG-Z24", block="0-L1", quote="No origination fee."),
+        ],
         "disclosure_assessments": [
             coverage(code) for code in ("eligibility", "rate-qualification")
         ],
@@ -1124,14 +1686,16 @@ async def test_throughput_uses_persisted_attempts_and_decisions(
     )
     assert submitted.run_status == RunStatus.SUCCEEDED
     with factory.begin() as session:
-        queue_review(session, reviewer, submitted.version_id, engine_version=ENGINE_VERSION)
         assign_reviewer(session, reviewer, submitted.submission_id, reviewer.id)
         first = record_decision(
             session, reviewer, submitted.version_id, Outcome.ESCALATED, "Verify final placement.",
+            review_mode=ReviewMode.MANUAL, handling_seconds=90,
         )
         latest = record_decision(
             session, reviewer, submitted.version_id, Outcome.APPROVED, "Final placement confirmed.",
+            review_mode=ReviewMode.ASSISTED, handling_seconds=35,
         )
+        queue_review(session, reviewer, submitted.version_id, engine_version=ENGINE_VERSION)
         run = session.get_one(ReviewRun, submitted.run_id)
         submission = session.get_one(Submission, submitted.submission_id)
         version = session.get_one(SubmissionVersion, submitted.version_id)
@@ -1154,8 +1718,8 @@ async def test_throughput_uses_persisted_attempts_and_decisions(
         assert (demo["submissions"], demo["approvals"], demo["revisions"]) == (9, 3, 2)
         assert demo["successful_attempts"] == demo["screened_versions"] == 11
         assert demo["decisions"] == 7 and demo["overrides"] == 1
-        assert demo["demo_captures"] == 8
-        assert demo["median_demo_capture_seconds"] > 0
+        assert demo["demo_captures"] == 0
+        assert demo["median_demo_capture_seconds"] is None
         assert demo["median_automation_seconds"] is None and demo["median_approval_seconds"] is None
         recorded = report["recorded"]
         assert recorded["submissions"] == recorded["approvals"] == 1
@@ -1167,6 +1731,9 @@ async def test_throughput_uses_persisted_attempts_and_decisions(
         assert recorded["median_automation_seconds"] == pytest.approx(runtime)
         assert recorded["median_first_decision_seconds"] == pytest.approx(time_to_first)
         assert recorded["median_approval_seconds"] == pytest.approx(time_to_approval)
+        assert recorded["assisted_samples"] == recorded["manual_samples"] == 1
+        assert recorded["median_assisted_handling_seconds"] == 35
+        assert recorded["median_manual_handling_seconds"] == 90
 
         with factory.begin() as session:
             queue_revision(session, submitter, submitted.submission_id, CAMPAIGN, UPLOAD)
@@ -1254,6 +1821,116 @@ async def test_local_demo_profiles_use_seeded_account_permissions(
         assert (await client.get(
             "/api/submissions", headers=_bearer(reviewer_token),
         )).status_code == 200
+
+
+@pytest.mark.anyio
+async def test_confirmed_demo_restore_reloads_only_defaults(
+    postgres: tuple[sessionmaker[Session], Config], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    factory, _ = postgres
+    monkeypatch.setenv("CLEARPATH_DEMO_MODE", "1")
+    with factory.begin() as session:
+        seed_reference_data(session)
+        seed_demo_submissions(session)
+        submitter, token = _login(session, GROWTH)
+        reviewer, _ = _login(session, REVIEWER)
+        admin, _ = _login(session, ADMIN)
+        baseline_count = len(list_submissions(session, reviewer))
+        admin_revision = publish_policy(
+            session, admin, replace(POLICIES[1], requirement="Temporary test policy."),
+        )
+        loan = next(item for item, _ in current_products(session) if item.code == PRODUCTS[0].code)
+        custom, run = queue_submission(
+            session, submitter, loan.id, replace(CAMPAIGN, title="Temporary test upload"), UPLOAD,
+        )
+        record_decision(session, reviewer, custom.id, Outcome.ESCALATED, "Temporary decision.")
+        session.execute(text("CREATE TABLE unrelated_fixture (value text NOT NULL)"))
+        session.execute(text("INSERT INTO unrelated_fixture VALUES ('independent')"))
+        migration = session.scalar(text("SELECT version_num FROM alembic_version"))
+
+    url = "/api/demo/reset"
+    origin = {"Origin": "http://localhost"}
+    payload = {"confirmed": True}
+    app = create_app()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+        assert (await client.post(url, json=payload)).status_code == 403
+        assert (await client.post(
+            url, json=payload, headers={"Origin": "https://another.example"},
+        )).status_code == 403
+        assert (await client.post(
+            url, json={"confirmed": False}, headers=origin,
+        )).status_code == 422
+        assert (await client.post(url, json={"confirmed": 1}, headers=origin)).status_code == 422
+        async with AsyncClient(
+            transport=ASGITransport(app=app, client=("192.0.2.1", 50000)),
+            base_url="http://localhost",
+        ) as remote:
+            assert (await remote.post(url, json=payload, headers=origin)).status_code == 404
+
+        with factory.begin() as lock:
+            lock.execute(select(func.pg_advisory_xact_lock(CATALOG_LOCK)))
+            assert (await client.post(url, json=payload, headers=origin)).status_code == 409
+
+        # Force failure after truncation and reference seeding, inside the reset transaction.
+        with monkeypatch.context() as patch:
+            patch.setattr(demo_reset, "seed_demo_submissions", lambda _: 0)
+            failed = await client.post(url, json=payload, headers=origin)
+        assert failed.status_code == 409
+        with factory() as session:
+            assert authenticate(session, token) is not None
+            assert session.get(ReviewRun, run.id) is not None
+            assert admin_revision.id in {record.id for _, record in current_policies(session)}
+
+        reset = await client.post(url, json=payload, headers=origin)
+        assert reset.status_code == 200
+        assert reset.json() == {"submissions": baseline_count}
+        assert reset.headers["Cache-Control"] == "private, no-store"
+        active_profiles = (await client.get("/api/auth/demo-profiles")).json()
+        assert {profile["id"] for profile in active_profiles} == {
+            "submitter", "reviewer", "policy-admin",
+        }
+        queue = (await client.get(
+            "/api/submissions", headers={"X-ClearPath-Demo-Profile": "reviewer"},
+        )).json()
+        assert len(queue) == baseline_count == 9
+        card = next(row for row in queue if row["title"] == "Daily essentials")
+        assert card["outcome"] == "approved" and card["version_number"] == 2
+
+    with factory() as session:
+        assert authenticate(session, token) is None
+        assert session.get(SubmissionVersion, custom.id) is None
+        assert session.get(ReviewRun, run.id) is None
+        assert session.scalar(select(func.count()).select_from(Asset)) == 11
+        assert session.scalar(select(func.count()).select_from(ReviewRequest)) == 9
+        policies = {policy.code: rev for policy, rev in current_policies(session)}
+        assert set(policies) == {item.code for item in POLICIES}
+        assert policies[POLICIES[1].code].requirement == POLICIES[1].requirement
+        assert all(rev.revision == 1 for rev in policies.values())
+        assert session.scalar(text("SELECT value FROM unrelated_fixture")) == "independent"
+        assert session.scalar(text("SELECT version_num FROM alembic_version")) == migration
+
+
+def test_worker_can_return_after_demo_restore(
+    postgres: tuple[sessionmaker[Session], Config], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    factory, _ = postgres
+    with factory.begin() as session:
+        seed_reference_data(session)
+        submitter, _ = _login(session, GROWTH)
+        loan = next(item for item, _ in current_products(session) if item.code == PRODUCTS[0].code)
+        _, run = queue_submission(session, submitter, loan.id, CAMPAIGN, UPLOAD)
+
+    def restore_while_worker_is_outside_database(
+        *_args: object, journal: Journal, **_kwargs: object,
+    ) -> None:
+        with factory.begin() as session:
+            demo_reset.restore_demo_defaults(session)
+        journal.start(Stage.EXTRACT_CONTENT, {})
+        pytest.fail("The original run should have been removed.")
+
+    monkeypatch.setattr(worker, "review_asset", restore_while_worker_is_outside_database)
+    assert execute_review(factory, run.id, model=ScriptedModel()) == RunStatus.FAILED
+    assert not process_next_review(factory, model=ScriptedModel())
 
 
 @pytest.mark.anyio
@@ -1459,7 +2136,9 @@ async def test_demo_revision_decision_and_override_lifecycle(
     original = b"Borrow up to $70,000. Check my rate."
     updated = b"Loans are subject to eligibility and credit approval. Check my rate."
     model = ScriptedModel({
-        "issues": [], "policy_assessments": [], "disclosure_assessments": [],
+        "issues": [],
+        "policy_assessments": [coverage(code) for code in ("CLM-02", "REG-Z24")],
+        "disclosure_assessments": [],
     })
 
     def files(content: bytes) -> dict[str, tuple[str, bytes, str]]:

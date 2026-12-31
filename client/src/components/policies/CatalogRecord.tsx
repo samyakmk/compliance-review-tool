@@ -9,6 +9,7 @@ import {
   catalogEndpoint, type CatalogKind, catalogPath, organizationLabels, policyKinds, productCategories, productReferences,
 } from './catalog'
 import { PolicyEditor, ProductEditor } from './CatalogEditor'
+import { PolicySource } from './PolicySource'
 
 export function CatalogRecord({ detail, kind, reference, cited, edit, publisher, onPublished }: {
   detail: CatalogHistory
@@ -102,7 +103,7 @@ function PolicyContent({ policy }: { policy: CatalogPolicy }) {
       </section>
       <section>
         <h3 className="text-base font-extrabold">Source</h3>
-        <p className="mt-2 text-sm leading-6">{policy.source}</p>
+        <p className="mt-2 text-sm leading-6"><PolicySource source={policy.source} /></p>
       </section>
       <dl className="grid gap-3 rounded-lg border border-line bg-slate-50/60 p-3 text-sm sm:grid-cols-3 sm:p-4">
         <div><dt className="font-extrabold">Products</dt><dd className="mt-1 text-muted">{policy.category ? productCategories[policy.category] : 'All products'}</dd></div>

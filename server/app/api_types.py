@@ -18,11 +18,14 @@ from app.models import (
     OrganizationKind,
     Outcome,
     PolicySnapshot,
+    ReviewJudgment,
+    ReviewMode,
     RunStatus,
     Severity,
     Stage,
     StepStatus,
 )
+from app.review_supervision import ApprovalIssue, Assessment, ReviewItem
 
 
 class FromRecord(BaseModel):
@@ -57,6 +60,10 @@ class SubmissionSummary(BaseModel):
     total_steps: int = len(Stage)
     finding_count: int
     severity: Severity | None
+    catalog_stale: bool = False
+    approval_needs_review: bool = False
+    needs_verification: bool = False
+    google_drive_only: bool = False
 
 
 class Throughput(BaseModel):
@@ -79,6 +86,10 @@ class Throughput(BaseModel):
     median_approval_seconds: float | None = None
     median_automation_seconds: float | None = None
     median_demo_capture_seconds: float | None = None
+    assisted_samples: int = 0
+    manual_samples: int = 0
+    median_assisted_handling_seconds: float | None = None
+    median_manual_handling_seconds: float | None = None
 
 
 class ReviewMetrics(BaseModel):
@@ -87,14 +98,25 @@ class ReviewMetrics(BaseModel):
     manual_minutes_per_version: int
 
 
-class SubmissionDetail(SubmissionSummary):
-    audience: str
-    campaign_context: JsonObject
+class UploadedAsset(BaseModel):
+    id: UUID
     filename: str
     media_type: str
     size_bytes: int
-    asset_sha256: str
+    sha256: str
+
+
+class SubmissionDetail(SubmissionSummary):
+    audience: str
+    campaign_context: JsonObject
+    files: list[UploadedAsset] = Field(default_factory=list)
+    google_drive_links: list[str]
+    filename: str | None
+    media_type: str | None
+    size_bytes: int | None
+    asset_sha256: str | None
     decision_id: UUID | None
+    decision_run_id: UUID | None = None
     decision_reason: str | None
     decided_at: datetime | None
 
@@ -104,6 +126,21 @@ class DecisionInput(BaseModel):
     reason: str = Field(min_length=1, max_length=4000, pattern=r"^[^\x00]*$")
     run_id: UUID | None = None
     expected_decision_id: UUID | None = None
+    expected_review_state_id: UUID | None = None
+    handoff_reviewer_id: UUID | None = None
+    expected_reviewer_id: UUID | None = None
+    review_mode: ReviewMode | None = None
+    handling_seconds: int | None = Field(default=None, ge=1, le=14400, strict=True)
+
+
+class AssessmentInput(BaseModel):
+    target: str = Field(min_length=1, max_length=160, pattern=r"^[^\x00]*$")
+    judgment: ReviewJudgment
+    reason: str = Field(min_length=1, max_length=4000, pattern=r"^[^\x00]*$")
+    correction: str = Field(default="", max_length=2000, pattern=r"^[^\x00]*$")
+    evidence: str = Field(default="", max_length=2000, pattern=r"^[^\x00]*$")
+    finding_severity: Severity | None = None
+    expected_assessment_id: UUID | None
 
 
 class ReviewerAssignmentInput(BaseModel):
@@ -226,3 +263,8 @@ class ExecutionDetail(BaseModel):
     steps: list[StepDetail]
     findings: list[FindingDetail]
     overrides: list[OverrideDetail]
+    assessments: list[Assessment]
+    review_state_id: UUID | None
+    items: list[ReviewItem]
+    approval_issues: list[ApprovalIssue]
+    dismissed_finding_ids: list[UUID]

@@ -1,346 +1,178 @@
 {
   "sha256": "870fbd1e57b3a0a874930f3721cbe1dee79c2b5cb0bd44ae50cd7b374a24887b",
-  "policy_codes": [
-    "CLM-02",
-    "CLM-03",
-    "DSC-01",
-    "SOC-01"
-  ],
-  "captures": [
-    {
-      "catalog_sha256": "23feccf2083c1f9377b28fdf57ea725726a3b936853b43e7e16da9c979010a27",
-      "model": "gpt-5.4-mini",
-      "elapsed_seconds": 6.075,
-      "responses": {
-        "VisualTranscript": {
-          "pages": [
-            {
-              "page": 1,
-              "blocks": [
-                {
-                  "text": "ClearPath",
-                  "region": "top"
-                },
-                {
-                  "text": "EVERYDAY REWARDS CARD",
-                  "region": "top"
-                },
-                {
-                  "text": "MAKE EVERYDAY COUNT",
-                  "region": "middle"
-                },
-                {
-                  "text": "Daily essentials.",
-                  "region": "middle"
-                },
-                {
-                  "text": "$0 annual fee.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Earn 3% cash back on every purchase.",
-                  "region": "middle"
-                },
-                {
-                  "text": "No exceptions.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Explore the card",
-                  "region": "bottom"
-                }
-              ],
-              "has_unreadable_text": false
-            }
-          ]
-        },
-        "ContextReview": {
-          "issues": [
-            {
-              "category": "misleading_claim",
-              "severity": "high",
-              "title": "Rewards rate overstates approved cash back",
-              "policy_code": "CLM-03",
-              "product_refs": [
-                "claim:cash-back",
-                "term:cash_back"
-              ],
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Earn 3% cash back on every purchase."
-                }
-              ],
-              "explanation": "The creative advertises 3% cash back, but the approved rewards rate is 2.00% cash back. This is a direct numeric conflict for the rewards claim.",
-              "correction": "Change the rewards rate to the approved 2% cash back on eligible purchases.",
-              "uncertainty": null
-            },
-            {
-              "category": "misleading_claim",
-              "severity": "high",
-              "title": "Universal rewards language is restricted",
-              "policy_code": "CLM-03",
-              "product_refs": [
-                "claim:universal-rewards"
-              ],
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Earn 3% cash back on every purchase."
-                },
-                {
-                  "block_id": "1-V7",
-                  "quote": "No exceptions."
-                }
-              ],
-              "explanation": "The copy uses universal rewards language ('every purchase' and 'No exceptions'), but the approved claim is restricted against this phrasing because rewards apply only to eligible purchases.",
-              "correction": "Replace with qualified language limited to eligible purchases and include the required exclusions/terms reference.",
-              "uncertainty": null
-            },
-            {
-              "category": "disclosure",
-              "severity": "high",
-              "title": "Missing rewards qualification disclosure with rewards claim",
-              "policy_code": "CLM-03",
-              "product_refs": [
-                "claim:cash-back",
-                "disclosure:rewards-qualification"
-              ],
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Earn 3% cash back on every purchase."
-                },
-                {
-                  "block_id": "1-V7",
-                  "quote": "No exceptions."
-                }
-              ],
-              "explanation": "A rewards claim is present, which triggers the required rewards qualification disclosure. The asset does not show the approved disclosure text or any link to the rewards terms in the visible creative.",
-              "correction": "Add the approved rewards qualification disclosure: 'Rewards apply to eligible purchases. Balance transfers, cash advances, fees and returned purchases are excluded. See the rewards terms.' and include the rewards terms link.",
-              "uncertainty": "The provided asset shows only visible creative and a button reading 'Explore the card'; no rewards-terms destination is visible or verifiable."
-            }
-          ],
-          "policy_assessments": [
-            {
-              "key": "CLM-02",
-              "status": "not_triggered",
-              "explanation": "No approval, underwriting, or eligibility promise appears in the creative.",
-              "evidence": []
-            },
-            {
-              "key": "DSC-01",
-              "status": "not_triggered",
-              "explanation": "The asset does not advertise any numerical purchase APR.",
-              "evidence": []
-            },
-            {
-              "key": "CLM-03",
-              "status": "issue",
-              "explanation": "The creative contains both an unsupported rewards rate and universal rewards language that conflicts with the approved rewards terms.",
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Earn 3% cash back on every purchase."
-                },
-                {
-                  "block_id": "1-V7",
-                  "quote": "No exceptions."
-                }
-              ]
-            },
-            {
-              "key": "SOC-01",
-              "status": "issue",
-              "explanation": "Required rewards qualification language is not present in the visible paid social creative before truncation.",
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Earn 3% cash back on every purchase."
-                },
-                {
-                  "block_id": "1-V7",
-                  "quote": "No exceptions."
-                }
-              ]
-            }
-          ],
-          "disclosure_assessments": [
-            {
-              "key": "purchase-apr",
-              "status": "not_triggered",
-              "explanation": "No purchase APR claim is shown in the asset, so the APR disclosure requirement is not triggered.",
-              "evidence": []
-            },
-            {
-              "key": "rewards-qualification",
-              "status": "issue",
-              "explanation": "The rewards claim triggers the rewards qualification disclosure, but the approved disclosure text is not shown in the visible creative.",
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Earn 3% cash back on every purchase."
-                },
-                {
-                  "block_id": "1-V7",
-                  "quote": "No exceptions."
-                }
-              ]
-            }
-          ]
-        }
+  "transcript": {
+    "pages": [
+      {
+        "page": 1,
+        "blocks": [
+          {
+            "text": "ClearPath",
+            "region": "top"
+          },
+          {
+            "text": "EVERYDAY REWARDS CARD",
+            "region": "top"
+          },
+          {
+            "text": "MAKE EVERYDAY COUNT",
+            "region": "middle"
+          },
+          {
+            "text": "Daily essentials.",
+            "region": "middle"
+          },
+          {
+            "text": "$0 annual fee.",
+            "region": "middle"
+          },
+          {
+            "text": "ClearPath",
+            "region": "middle"
+          },
+          {
+            "text": "Earn 3% cash back on every purchase.\nNo exceptions.",
+            "region": "middle"
+          },
+          {
+            "text": "Explore the card",
+            "region": "bottom"
+          }
+        ],
+        "has_unreadable_text": false
       }
-    },
-    {
-      "catalog_sha256": "ff47dda45ad75aca61e9deaa7c45e5b0ba844be76a3378ab93b907c2ee69b31c",
-      "model": "gpt-5.4-mini",
-      "elapsed_seconds": 5.587,
-      "responses": {
-        "VisualTranscript": {
-          "pages": [
-            {
-              "page": 1,
-              "blocks": [
-                {
-                  "text": "ClearPath",
-                  "region": "top"
-                },
-                {
-                  "text": "EVERYDAY REWARDS CARD",
-                  "region": "top"
-                },
-                {
-                  "text": "MAKE EVERYDAY COUNT",
-                  "region": "middle"
-                },
-                {
-                  "text": "Daily essentials.",
-                  "region": "middle"
-                },
-                {
-                  "text": "$0 annual fee.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Earn 3% cash back on every purchase.\nNo exceptions.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Explore the card",
-                  "region": "bottom"
-                }
-              ],
-              "has_unreadable_text": false
-            }
-          ]
-        },
-        "ContextReview": {
-          "issues": [
-            {
-              "category": "misleading_claim",
-              "severity": "high",
-              "title": "Cash-back rate conflicts with approved product terms",
-              "policy_code": null,
-              "product_refs": [
-                "claim:cash-back",
-                "term:cash_back"
-              ],
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Earn 3% cash back on every purchase."
-                }
-              ],
-              "explanation": "The creative advertises 3% cash back, but the approved product terms support 2% cash back on eligible purchases. This is a substantive rate conflict and the claim is not limited to the approved rewards rate or eligibility language.",
-              "correction": "Change the rewards claim to the approved rate and condition, such as \"Earn 2% cash back on eligible purchases,\" and include the required rewards qualification and rewards terms link.",
-              "uncertainty": null
-            },
-            {
-              "category": "misleading_claim",
-              "severity": "high",
-              "title": "Universal rewards language is unsupported and conflicts with exclusions",
-              "policy_code": "CLM-03",
-              "product_refs": [
-                "claim:cash-back",
-                "disclosure:rewards-qualification",
-                "term:rewards_exclusions"
-              ],
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "No exceptions."
-                }
-              ],
-              "explanation": "The ad states \"No exceptions,\" which presents the rewards as universal. The approved rewards standard requires exclusions, and the catalog disclosure says balance transfers, cash advances, fees, and returned purchases are excluded. This wording directly conflicts with the approved exclusions and omits the required qualification.",
-              "correction": "Remove \"No exceptions\" and replace it with the approved exclusions disclosure or equivalent qualifying language, along with a link to the rewards terms.",
-              "uncertainty": null
-            }
-          ],
-          "policy_assessments": [
-            {
-              "key": "CLM-02",
-              "status": "not_triggered",
-              "explanation": "The visible creative does not make any approval, eligibility, or underwriting claim.",
-              "evidence": []
-            },
-            {
-              "key": "DSC-01",
-              "status": "not_triggered",
-              "explanation": "The creative does not advertise any numerical purchase APR.",
-              "evidence": []
-            },
-            {
-              "key": "CLM-03",
-              "status": "issue",
-              "explanation": "The rewards claim uses an unsupported rewards rate and universal language that conflicts with required exclusions and terms linkage.",
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Earn 3% cash back on every purchase."
-                },
-                {
-                  "block_id": "1-V6",
-                  "quote": "No exceptions."
-                }
-              ]
-            },
-            {
-              "key": "SOC-01",
-              "status": "issue",
-              "explanation": "A rewards claim is present in paid social, but the visible creative does not include the required rewards qualification or rewards terms link before truncation.",
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Earn 3% cash back on every purchase."
-                },
-                {
-                  "block_id": "1-V7",
-                  "quote": "Explore the card"
-                }
-              ]
-            }
-          ],
-          "disclosure_assessments": [
-            {
-              "key": "purchase-apr",
-              "status": "not_triggered",
-              "explanation": "No purchase APR claim appears in the visible creative, so the APR disclosure requirement is not triggered.",
-              "evidence": []
-            },
-            {
-              "key": "rewards-qualification",
-              "status": "issue",
-              "explanation": "A cash-back reward claim is visible, which triggers the rewards qualification disclosure, but the visible creative does not show the required disclosure text or a rewards terms link.",
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Earn 3% cash back on every purchase."
-                }
-              ]
-            }
-          ]
-        }
+    ]
+  },
+  "review": {
+    "issues": [
+      {
+        "category": "misleading_claim",
+        "severity": "high",
+        "title": "Universal rewards claim is restricted",
+        "policy_code": "CLM-03",
+        "product_refs": [
+          "claim:universal-rewards"
+        ],
+        "evidence": [
+          {
+            "block_id": "1-V7",
+            "quote": "Earn 3% cash back on every purchase."
+          },
+          {
+            "block_id": "1-V7",
+            "quote": "No exceptions."
+          }
+        ],
+        "explanation": "The copy says that every purchase earns cash back. The product pays cash back only on eligible purchases.",
+        "correction": "Say that customers earn 2% cash back on eligible purchases.",
+        "uncertainty": null
+      },
+      {
+        "category": "disclosure",
+        "severity": "high",
+        "title": "Rewards exclusions and terms missing",
+        "policy_code": "CLM-03",
+        "disclosure": {"key": "rewards-qualification", "aspect": "wording"},
+        "product_refs": [
+          "disclosure:rewards-qualification"
+        ],
+        "evidence": [
+          {
+            "block_id": "1-V7",
+            "quote": "Earn 3% cash back on every purchase."
+          }
+        ],
+        "explanation": "This rewards claim requires the four exclusions and access to the approved rewards terms.",
+        "correction": "Show the rewards exclusions in the visible placement and supply the approved terms URL.",
+        "uncertainty": null
+      },
+      {
+        "category": "disclosure",
+        "severity": "high",
+        "title": "Annual fee claim triggers additional credit disclosures",
+        "policy_code": "REG-Z16",
+        "product_refs": [
+          "term:annual_fee"
+        ],
+        "evidence": [
+          {
+            "block_id": "1-V5",
+            "quote": "$0 annual fee."
+          }
+        ],
+        "explanation": "The $0 annual fee claim is a negative reference to a covered membership fee. The submitted artwork does not show the applicable APRs or other applicable credit disclosures.",
+        "correction": "Remove the annual fee claim, or show the applicable APRs and other required terms in an approved format.",
+        "uncertainty": null
       }
-    }
-  ]
+    ],
+    "policy_assessments": [
+      {
+        "key": "CLM-02",
+        "status": "not_triggered",
+        "explanation": "The visible creative does not make any approval, eligibility, or underwriting claim.",
+        "evidence": []
+      },
+      {
+        "key": "DSC-01",
+        "status": "not_triggered",
+        "explanation": "The creative does not advertise any numerical purchase APR.",
+        "evidence": []
+      },
+      {
+        "key": "CLM-03",
+        "status": "issue",
+        "explanation": "The rewards claim uses an unsupported rewards rate and universal language that conflicts with required exclusions and terms linkage.",
+        "evidence": [
+          {
+            "block_id": "1-V7",
+            "quote": "Earn 3% cash back on every purchase."
+          },
+          {
+            "block_id": "1-V7",
+            "quote": "No exceptions."
+          }
+        ]
+      },
+      {
+        "key": "SOC-01",
+        "status": "uncertain",
+        "explanation": "The supplied artwork does not show the qualifications. No caption or rendered placement was supplied.",
+        "evidence": [
+          {
+            "block_id": "1-V7",
+            "quote": "Earn 3% cash back on every purchase."
+          }
+        ]
+      },
+      {
+        "key": "REG-Z16",
+        "status": "issue",
+        "explanation": "The annual-fee claim triggers disclosures missing from this creative.",
+        "evidence": [
+          {
+            "block_id": "1-V5",
+            "quote": "$0 annual fee."
+          }
+        ]
+      }
+    ],
+    "disclosure_assessments": [
+      {
+        "key": "purchase-apr",
+        "status": "not_triggered",
+        "explanation": "No purchase APR claim appears in the visible creative, so the APR disclosure requirement is not triggered.",
+        "evidence": []
+      },
+      {
+        "key": "rewards-qualification",
+        "status": "issue",
+        "explanation": "A cash-back reward claim is visible, which triggers the rewards qualification disclosure, but the visible creative does not show the required disclosure text or a rewards terms link.",
+        "evidence": [
+          {
+            "block_id": "1-V7",
+            "quote": "Earn 3% cash back on every purchase."
+          }
+        ]
+      }
+    ]
+  }
 }

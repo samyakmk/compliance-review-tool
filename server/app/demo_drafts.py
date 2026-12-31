@@ -76,7 +76,12 @@ Write actual customer-facing marketing copy for the supplied channel and audienc
 short headline, offer, any disclosures requested by the scenario, and a single call to action.
 Use short paragraphs with line breaks. For affiliate placement include a paid partnership
 disclosure before the call to action. Never mention the scenario, compliance tests or policy IDs
-in the creative. Use the supplied product's name and terms. Keep the copy under 1,800 characters.
+in the creative. Use the supplied product's name and terms. Apply regulatory disclosure
+triggers from the supplied catalog independently from ClearPath's copy standards. Avoid a
+triggering claim if the catalog lacks the facts needed for the accompanying disclosures,
+except where the selected scenario asks for a deliberate omission. For rewards-only ads,
+omit annual fee and APR claims unless all applicable credit disclosures can be supplied.
+Keep the copy under 1,800 characters.
 """
 
 PRODUCT_TERMS: dict[Category, str] = {

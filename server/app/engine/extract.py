@@ -2,6 +2,7 @@
 
 import base64
 import unicodedata
+from dataclasses import replace
 from io import BytesIO
 
 from openai.types.responses import ResponseInputContentParam
@@ -110,6 +111,44 @@ def _validate_blocks(blocks: list[Block]) -> None:
         raise ReviewError("text_limit", "The asset contains too much text for one review.")
     if any("\x00" in block.text for block in blocks):
         raise ReviewError("extraction_failed", "Extracted text contains a NUL character.")
+
+
+def extract_materials(
+    source: AssetSource, model: ReviewModel, supporting_material: str,
+    additional_sources: tuple[AssetSource, ...] = (),
+) -> Document:
+    document = (extract_files((source, *additional_sources), model) if additional_sources
+                else extract(source, model))
+    if not supporting_material.strip():
+        return document
+    supplementary = [
+        Block(f"support-L{number}", line, f"supporting material, line {number}", "supporting_text")
+        for number, line in enumerate(supporting_material.splitlines(), 1) if line.strip()
+    ]
+    blocks = [*document.blocks, *supplementary]
+    _validate_blocks(blocks)
+    return replace(document, blocks=blocks)
+
+
+def extract_files(sources: tuple[AssetSource, ...], model: ReviewModel) -> Document:
+    blocks: list[Block] = []
+    media: list[ResponseInputContentParam] = []
+    unreadable_pages: list[int] = []
+    page_count = 0
+    for position, source in enumerate(sources, 1):
+        document = extract(source, model)
+        blocks.extend(replace(
+            block, id=f"F{position}-{block.id}", locator=f"File {position} · {block.locator}",
+            file_number=position,
+        ) for block in document.blocks)
+        if isinstance(document.media, dict):
+            media.extend((
+                {"type": "input_text", "text": f"Original for file {position}"}, document.media,
+            ))
+        unreadable_pages.extend(page_count + page for page in document.unreadable_pages)
+        page_count += document.page_count
+    _validate_blocks(blocks)
+    return Document(blocks, tuple(media) if media else None, page_count, tuple(unreadable_pages))
 
 
 def extract(source: AssetSource, model: ReviewModel) -> Document:

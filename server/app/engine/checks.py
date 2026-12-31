@@ -5,8 +5,24 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from decimal import Decimal
 
+from app.engine.advertising import (
+    AFFILIATE_REQUIREMENT,
+    APPROVAL_REQUIREMENT,
+    APR_RANGE_REQUIREMENT,
+    CARD_ADVERTISING,
+    CARD_REQUIREMENT,
+    CARD_REWARDS_REQUIREMENT,
+    CREDIT_INQUIRY_REQUIREMENT,
+    DISCLOSURE_CONDITIONS,
+    LEGACY_APR_RANGE_REQUIREMENT,
+    LEGACY_PREQUALIFICATION_REQUIREMENT,
+    LOAN_ADVERTISING,
+    LOAN_REQUIREMENT,
+    LOAN_TERMS_REQUIREMENT,
+    PREQUALIFICATION_REQUIREMENT,
+)
 from app.engine.types import Block, Catalog, Document, Issue
-from app.models import Category, Evidence, Severity
+from app.models import Category, Evidence, OrganizationKind, Severity
 
 NUMBER = r"\d{1,4}(?:\.\d{1,5})?"
 PERCENT = rf"{NUMBER}\s*%"
@@ -50,6 +66,38 @@ ELIGIBILITY = re.compile(
 )
 REWARDS_TRIGGER = re.compile(r"\b(?:cash[ -]back|earn rewards)\b", re.IGNORECASE)
 MORTGAGE_TRIGGER = re.compile(r"\bpre[ -]?qualif(?:y|ication|ying|ied)\b", re.IGNORECASE)
+PREQUALIFICATION_CTA = re.compile(r"\bget\s+pre[ -]?qualified\b", re.IGNORECASE)
+
+BORROWING_RATE = re.compile(
+    rf"(?:\b(?:interest|finance[- ]charge)\s+rate\s*(?:of\s+|:\s*)?{PERCENT}"
+    rf"|{PERCENT}\s+(?:annual\s+)?interest(?:\s+rate)?\b)",
+    re.IGNORECASE,
+)
+RATE_LANGUAGE = re.compile(
+    r"[%％‰]|\b(?:aprs?|a\.p\.r\.?|rates?|interest|percent\w*|cent|points?|"
+    r"fixed|variable|floating|basis|yield\w*|per|prime|spread|benchmark|margin|"
+    r"annual\w*|monthly|compound\w*)\b|\d\s*[:/]\s*\d|\d+\.\d+",
+    re.IGNORECASE,
+)
+NO_RATE_CLAIM = "no_rate_claim_in_plain_text"
+LOAN_AD_TRIGGER = re.compile(
+    rf"(?:\b\d+(?:[- ](?:monthly|weekly|biweekly))?[- ]payments?\b"
+    rf"|\b\d+[- ](?:months?|years?)\b"
+    rf"|{DOLLARS}\s*(?:a|per|/)\s*month\b"
+    rf"|{DOLLARS}\s+(?:monthly payment|finance charge|origination fee|down payment)\b"
+    rf"|(?:monthly payment|finance charge|origination fee|down payment)\s+(?:of\s+)?{DOLLARS})",
+    re.IGNORECASE,
+)
+CARD_AD_TRIGGER = re.compile(
+    r"\b(?:annual|membership|participation)\s+fees?\b"
+    r"|\b(?:balance transfer|cash advance|foreign transaction)\s+fees?\b"
+    r"|\b(?:introductory|promotional|penalty)\s+APRs?\b",
+    re.IGNORECASE,
+)
+REGULATORY_TRIGGERS = {
+    LOAN_ADVERTISING: (LOAN_REQUIREMENT, LOAN_AD_TRIGGER),
+    CARD_ADVERTISING: (CARD_REQUIREMENT, CARD_AD_TRIGGER),
+}
 
 POLICY_TRIGGERS = {
     "CLM-02": ELIGIBILITY,
@@ -60,6 +108,21 @@ POLICY_TRIGGERS = {
     "CLM-03": REWARDS_TRIGGER,
     "MQ-01": MORTGAGE_TRIGGER,
     "MQ-02": re.compile(r"\b(?:soft|hard) (?:credit )?(?:inquiry|check|pull)\b", re.IGNORECASE),
+}
+REFERENCE_REQUIREMENTS = {
+    "CLM-02": (APPROVAL_REQUIREMENT,),
+    "DSC-01": (APR_RANGE_REQUIREMENT, LEGACY_APR_RANGE_REQUIREMENT),
+    "PL-01": (LOAN_TERMS_REQUIREMENT,),
+    "CLM-03": (CARD_REWARDS_REQUIREMENT,),
+    "MQ-01": (PREQUALIFICATION_REQUIREMENT, LEGACY_PREQUALIFICATION_REQUIREMENT),
+    "MQ-02": (CREDIT_INQUIRY_REQUIREMENT,),
+    "AFF-01": (AFFILIATE_REQUIREMENT,),
+}
+REFERENCE_CATEGORIES = {
+    "PL-01": Category.PERSONAL_LOAN,
+    "CLM-03": Category.CREDIT_CARD,
+    "MQ-01": Category.MORTGAGE_PREQUALIFICATION,
+    "MQ-02": Category.MORTGAGE_PREQUALIFICATION,
 }
 
 DISCLOSURES = {
@@ -76,7 +139,7 @@ DISCLOSURES = {
         "estimate-validity": VALIDITY,
     },
 }
-# Only bind registry checks to seeded policy revisions with a stable meaning.
+# Product comparisons stand alone. Attribute them to a policy only when its wording matches.
 RULE_FOR_TERM = {
     "principal_max": "PL-01",
     "repayment_options": "PL-01",
@@ -85,6 +148,16 @@ RULE_FOR_TERM = {
     "purchase_apr_type": "DSC-01",
     "cash_back": "CLM-03",
 }
+
+
+def matches_reference_policy(catalog: Catalog, code: str) -> bool:
+    rule = catalog.policies.get(code)
+    return (
+        rule is not None
+        and catalog.category == REFERENCE_CATEGORIES.get(code, catalog.category)
+        and (code != "AFF-01" or rule["organization_kind"] == OrganizationKind.AFFILIATE)
+        and " ".join(rule["requirement"].split()) in REFERENCE_REQUIREMENTS.get(code, ())
+    )
 
 
 @dataclass(frozen=True)
@@ -98,7 +171,6 @@ class Comparison:
 
     def issue(self, catalog: Catalog) -> Issue:
         code = RULE_FOR_TERM.get(self.terms[-1])
-        policy = catalog.policies.get(code) if code else None
         return Issue(
             category="product_terms",
             severity=Severity.HIGH,
@@ -109,7 +181,7 @@ class Comparison:
             ),
             correction=f"Use the approved {self.approved} and its applicable qualifications.",
             evidence=[self.evidence],
-            policy_code=code if policy and policy["revision"] == 1 else None,
+            policy_code=code if code and matches_reference_policy(catalog, code) else None,
             product_refs=tuple(f"term:{term}" for term in self.terms),
             uncertainty=(
                 "Confirm that the quoted text appears as stated in the original creative."
@@ -124,6 +196,9 @@ class DisclosureCheck:
     state: str
     triggers: list[Evidence]
     exact_copy: list[Evidence]
+    known_condition: bool
+    verbatim: bool
+    literal_match: bool
 
 
 def _decimal(value: str) -> Decimal:
@@ -150,6 +225,10 @@ def _apr_matches(text: str) -> Iterator[re.Match[str]]:
     for match in APR.finditer(text):
         if match["before"] or match["after"]:
             yield match
+
+
+def has_numeric_apr(document: Document) -> bool:
+    return any(next(_apr_matches(block.text), None) for block in document.text_blocks)
 
 
 def _range(
@@ -283,19 +362,22 @@ def compare_terms(document: Document, catalog: Catalog) -> list[Comparison]:
 
 
 COPY_TOKEN = re.compile(r"\d+(?:[.,]\d+)*%?|\w+|%")
+VERBATIM_TOKEN = re.compile(r"\S+")
+VERBATIM_DIRECTIVE = " Use the approved text verbatim."
 
 
-def _find_copy(blocks: list[Block], approved: str) -> list[Evidence]:
-    target = COPY_TOKEN.findall(approved.casefold())
+def _find_copy(blocks: list[Block], approved: str, *, verbatim: bool) -> list[Evidence]:
+    tokenizer = VERBATIM_TOKEN if verbatim else COPY_TOKEN
+    target = tokenizer.findall(approved if verbatim else approved.casefold())
     if not target:
         return []
-    pages: dict[tuple[int | None, str], list[tuple[Block, re.Match[str]]]] = {}
+    pages: dict[tuple[int | None, int | None, str], list[tuple[Block, re.Match[str]]]] = {}
     for block in blocks:
-        tokens = pages.setdefault((block.page, block.source), [])
-        tokens.extend((block, match) for match in COPY_TOKEN.finditer(block.text))
+        tokens = pages.setdefault((block.file_number, block.page, block.source), [])
+        tokens.extend((block, match) for match in tokenizer.finditer(block.text))
     size = len(target)
     for tokens in pages.values():
-        words = [match[0].casefold() for _, match in tokens]
+        words = [match[0] if verbatim else match[0].casefold() for _, match in tokens]
         for index, token in enumerate(words):
             if token != target[0] or words[index:index + size] != target:
                 continue
@@ -330,11 +412,25 @@ class PolicyCheck:
 def identify_policy_triggers(document: Document, catalog: Catalog) -> list[PolicyCheck]:
     checks: list[PolicyCheck] = []
     for code, rule in sorted(catalog.policies.items()):
-        pattern = POLICY_TRIGGERS.get(code) if rule["revision"] == 1 else None
+        known_requirement = matches_reference_policy(catalog, code)
+        pattern = POLICY_TRIGGERS.get(code) if known_requirement else None
         triggers = _trigger_quotes(document, pattern)
+        regulatory = REGULATORY_TRIGGERS.get(code)
+        if regulatory is not None and " ".join(rule["requirement"].split()) == regulatory[0]:
+            triggers = [
+                *_trigger_quotes(document, regulatory[1]),
+                *_trigger_quotes(document, BORROWING_RATE), *_trigger_quotes(document, APR),
+            ]
+            triggers = list({
+                (quote["locator"], quote["quote"]): quote for quote in triggers
+            }.values())
         state = "candidate_trigger_found" if triggers else "in_scope_needs_context"
-        if code == "AFF-01" and rule["revision"] == 1:
+        if code == "AFF-01" and known_requirement:
             state = "applies_by_scope"
+        if code == "DSC-01" and known_requirement and (
+            _no_rate_claim(document) or rewards_without_credit_terms(document, catalog)
+        ):
+            state = NO_RATE_CLAIM
         checks.append(PolicyCheck(code, state, triggers))
     return checks
 
@@ -344,13 +440,42 @@ def check_disclosures(document: Document, catalog: Catalog) -> list[DisclosureCh
     blocks = document.text_blocks
     triggers = DISCLOSURES[catalog.category]
     for key, approved in catalog.disclosures.items():
-        matches = _trigger_quotes(document, triggers.get(key))
-        exact = _find_copy(blocks, approved["text"])
+        condition = " ".join(approved["condition"].split())
+        base_condition = condition.removesuffix(VERBATIM_DIRECTIVE)
+        known_condition = base_condition == DISCLOSURE_CONDITIONS.get(key) and key in triggers
+        verbatim = condition != base_condition
+        matches = _trigger_quotes(document, triggers.get(key)) if known_condition else []
+        literal = _find_copy(blocks, approved["text"], verbatim=True)
+        exact = literal if literal or verbatim else _find_copy(
+            blocks, approved["text"], verbatim=False,
+        )
         if exact:
             state = "approved_copy_found"
+        elif known_condition and triggers[key] is APR and (
+            _no_rate_claim(document) or rewards_without_credit_terms(document, catalog)
+        ):
+            state = NO_RATE_CLAIM
         elif matches:
             state = "trigger_found_copy_needs_review"
         else:
             state = "applicability_needs_review"
-        results.append(DisclosureCheck(key, state, matches, exact))
+        results.append(DisclosureCheck(
+            key, state, matches, exact, known_condition, verbatim, bool(literal),
+        ))
     return results
+
+
+def _no_rate_claim(document: Document) -> bool:
+    return document.media is None and not RATE_LANGUAGE.search(
+        " ".join(block.text for block in document.blocks),
+    )
+
+
+def rewards_without_credit_terms(document: Document, catalog: Catalog) -> bool:
+    if catalog.category != Category.CREDIT_CARD or document.unreadable_pages:
+        return False
+    copy = " ".join(block.text for block in document.text_blocks)
+    if not REWARDS.search(copy):
+        return False
+    copy_without_rewards = REWARDS.sub("", copy)
+    return not (RATE_LANGUAGE.search(copy_without_rewards) or CARD_AD_TRIGGER.search(copy))

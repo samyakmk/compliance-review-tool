@@ -90,6 +90,7 @@ def test_compliant_text_records_seven_evidence_backed_stages() -> None:
         "policy_assessments": [
             coverage("CLM-02"),
             coverage("DSC-01", "satisfied", block="0-L2", quote=rate),
+            coverage("REG-Z24", "satisfied", block="0-L2", quote=rate),
             coverage("PL-01", "satisfied", block="0-L3", quote=eligibility),
         ],
         "disclosure_assessments": [
@@ -158,6 +159,7 @@ def test_pdf_uses_original_media_and_preserves_uncertainty() -> None:
             "policy_assessments": [
                 coverage("CLM-02"), coverage("DSC-01"), coverage("MQ-01", "uncertain"),
                 coverage("MQ-02"), coverage("SOC-01", "uncertain"),
+                coverage("REG-N03", "uncertain"),
             ],
             "disclosure_assessments": [
                 coverage("estimate-validity"), coverage("prequalification", "uncertain"),
@@ -174,7 +176,9 @@ def test_pdf_uses_original_media_and_preserves_uncertainty() -> None:
         SOCIAL, model,
     )
     assert result.summary["assessment"] == "needs_human_review"
-    assert result.summary["unresolved_requirements"] == ["MQ-01", "SOC-01", "prequalification"]
+    assert result.summary["unresolved_requirements"] == [
+        "MQ-01", "REG-N03", "SOC-01", "prequalification",
+    ]
     assert model.requests[0][0]["type"] == model.requests[1][1]["type"] == "input_file"
     context = model.requests[1][0]
     assert context["type"] == "input_text"
@@ -212,6 +216,7 @@ def test_unsubstantiated_disclosure_exemption_requires_human_verification() -> N
         "policy_assessments": [
             coverage("CLM-02"),
             coverage("DSC-01", "satisfied", block="0-L1", quote="Fixed APRs from 6.99%."),
+            coverage("REG-Z24", "satisfied", block="0-L1", quote="Fixed APRs from 6.99%."),
             coverage("PL-01"),
         ],
         "disclosure_assessments": [coverage("eligibility"), coverage("rate-qualification")],
@@ -324,6 +329,7 @@ def test_clear_prequalification_and_affiliate_triggers_require_assessment(
             coverage("AFF-01", status, block="0-L1", quote="Northline Media"),
             coverage("MQ-01", status, block="0-L2", quote="Get prequalified"),
             *(coverage(key) for key in ("CLM-02", "DSC-01", "MQ-02")),
+            coverage("REG-N03", "satisfied", block="0-L2", quote="Get prequalified"),
         ],
         "disclosure_assessments": [
             coverage("prequalification", status, block="0-L2", quote="Get prequalified"),
@@ -334,8 +340,9 @@ def test_clear_prequalification_and_affiliate_triggers_require_assessment(
         AssetSource("cta.txt", "text/plain", b"Northline Media\nGet prequalified"),
         catalog(Category.MORTGAGE_PREQUALIFICATION, scope), scope, model,
     )
-    assert result.summary["assessment"] == "needs_human_review"
-    assert result.summary["unresolved_requirements"] == ["AFF-01", "MQ-01", "prequalification"]
+    assert result.summary["assessment"] == "issues_found"
+    assert result.summary["unresolved_requirements"] == ["MQ-01", "prequalification"]
+    assert any(finding.policy_code == "AFF-01" for finding in result.findings)
 
 
 def test_rejects_quotes_cut_from_inside_numbers_and_words() -> None:
@@ -355,3 +362,216 @@ def test_rejects_quotes_cut_from_inside_numbers_and_words() -> None:
     )
     assert result.findings == ()
     assert journal.results[Stage.CHECK_MISLEADING_CONTENT].result["rejected_issues"] == 3
+
+
+def test_retired_policy_and_duplicate_coverage_leave_core_term_finding_intact() -> None:
+    approved = catalog(Category.PERSONAL_LOAN, EMAIL)
+    approved = replace(approved, policies={
+        code: rule for code, rule in approved.policies.items() if code != "PL-01"
+    })
+    advertised = "Borrow up to $70,000."
+    eligibility = approved.disclosures["eligibility"]["text"]
+    model = ScriptedModel({
+        "issues": [proposal(block="0-L1", quote=advertised, policy="PL-01")],
+        "policy_assessments": [
+            coverage("PL-01"),
+            coverage("CLM-02"),
+            coverage("CLM-02", "satisfied", block="0-L2", quote=eligibility),
+            *(coverage(code) for code in approved.policies if code != "CLM-02"),
+        ],
+        "disclosure_assessments": [
+            coverage("rate-qualification"),
+            coverage("eligibility", "satisfied", block="0-L2", quote=eligibility),
+        ],
+    })
+    journal = MemoryJournal()
+    result = review_asset(
+        AssetSource("loan.txt", "text/plain", f"{advertised}\n{eligibility}".encode()),
+        approved, EMAIL, model, journal=journal,
+    )
+    assert len(result.findings) == 1
+    assert result.findings[0].policy_code is None
+    assert "term:principal_max" in result.findings[0].product_refs
+    assert result.summary["unresolved_requirements"] == ["CLM-02"]
+    context = journal.results[Stage.CHECK_MISLEADING_CONTENT].result
+    assert context["rejected_issues"] == 1
+    assert context["invalid_assessments"] == 2
+
+
+@pytest.mark.parametrize("revision", [1, 2])
+def test_unchanged_affiliate_requirement_keeps_its_validation(revision: int) -> None:
+    scope = Scope(Channel.EMAIL, OrganizationKind.AFFILIATE)
+    approved = catalog(Category.PERSONAL_LOAN, scope)
+    approved.policies["AFF-01"] = {
+        **approved.policies["AFF-01"], "revision": revision,
+        "revision_id": f"fixture-AFF-01-{revision}",
+    }
+    model = ScriptedModel({
+        "issues": [],
+        "policy_assessments": [coverage(code) for code in approved.policies],
+        "disclosure_assessments": [coverage(key) for key in approved.disclosures],
+    })
+    result = review_asset(
+        AssetSource("affiliate.txt", "text/plain", b"Explore budgeting resources."),
+        approved, scope, model,
+    )
+    assert result.summary["unresolved_requirements"] == []
+    assert [(finding.policy_code, finding.evidence[0]["quote"]) for finding in result.findings] == [
+        ("AFF-01", "Explore budgeting resources."),
+    ]
+
+
+@pytest.mark.parametrize("status", ["satisfied", "not_triggered"])
+def test_conflicting_finding_and_coverage_require_human_verification(status: str) -> None:
+    advertised = "Guaranteed approval."
+    approved = catalog(Category.PERSONAL_LOAN, EMAIL)
+    model = ScriptedModel({
+        "issues": [proposal(block="0-L1", quote=advertised)],
+        "policy_assessments": [
+            coverage("CLM-02", status, block="0-L1", quote=advertised),
+            coverage("PL-01", "uncertain"),
+            *(coverage(code) for code in approved.policies if code not in {"CLM-02", "PL-01"}),
+        ],
+        "disclosure_assessments": [
+            coverage("rate-qualification"), coverage("eligibility", "uncertain"),
+        ],
+    })
+    result = review_asset(
+        AssetSource("loan.txt", "text/plain", advertised.encode()),
+        approved, EMAIL, model,
+    )
+    assert any(item.policy_code == "CLM-02" for item in result.findings)
+    unresolved = result.summary["unresolved_requirements"]
+    assert isinstance(unresolved, list)
+    assert "CLM-02" in unresolved
+
+
+def test_changed_mortgage_condition_uses_context_instead_of_retired_trigger() -> None:
+    approved = catalog(Category.MORTGAGE_PREQUALIFICATION, EMAIL)
+    original = approved.policies["MQ-01"]
+    approved.policies["MQ-01"] = {
+        **original, "revision": 8, "revision_id": "fixture-MQ-01-8",
+        "requirement": "Show a warning when an ad promises a firm interest rate.",
+    }
+    approved.disclosures["prequalification"] = {
+        **approved.disclosures["prequalification"],
+        "condition": "Required when an ad promises a firm interest rate.",
+    }
+    model = ScriptedModel({
+        "issues": [],
+        "policy_assessments": [coverage(code) for code in approved.policies],
+        "disclosure_assessments": [coverage(key) for key in approved.disclosures],
+    })
+    journal = MemoryJournal()
+    result = review_asset(
+        AssetSource("cta.txt", "text/plain", b"Get pre-qualified for your home search."),
+        approved, EMAIL, model, journal=journal,
+    )
+    assert result.summary["assessment"] == "no_issues_detected"
+    assert journal.results[Stage.IDENTIFY_POLICIES].evidence == []
+    assert journal.results[Stage.CHECK_DISCLOSURES].evidence == []
+
+
+@pytest.mark.parametrize(("changed", "expected_policy"), [(False, "PL-01"), (True, None)])
+def test_product_comparisons_follow_rule_meaning_across_revisions(
+    changed: bool, expected_policy: str | None,
+) -> None:
+    approved = catalog(Category.PERSONAL_LOAN, EMAIL)
+    original = approved.policies["PL-01"]
+    approved.policies["PL-01"] = {
+        **original, "revision": 7, "revision_id": "fixture-PL-01-7",
+        "requirement": (
+            "An email must include the publisher name." if changed else original["requirement"]
+        ),
+    }
+    document = extract(
+        AssetSource("loan.txt", "text/plain", b"Borrow up to $65,000."), ScriptedModel(),
+    )
+    mismatch, = compare_terms(document, approved)
+    assert not mismatch.matches
+    finding = mismatch.issue(approved)
+    assert finding.policy_code == expected_policy
+    assert "term:principal_max" in finding.product_refs
+
+
+@pytest.mark.parametrize(("copy", "aspect", "findings", "unresolved"), [
+    ("Loans are subject to eligibility and credit approval.", "wording", 0, []),
+    ("Loans are subject to eligibility and credit approval.", "placement", 1, ["eligibility"]),
+    ("Loans are subject to eligibility and credit approval.", None, 1, []),
+    ("Loans are subject to eligibility and credit approval!", None, 1, []),
+])
+def test_verbatim_copy_validation_preserves_separate_review_questions(
+    copy: str, aspect: str | None, findings: int, unresolved: list[str],
+) -> None:
+    approved = catalog(Category.PERSONAL_LOAN, EMAIL)
+    eligibility = approved.disclosures["eligibility"]
+    approved.disclosures["eligibility"] = {
+        **eligibility, "condition": eligibility["condition"] + " Use the approved text verbatim.",
+    }
+    advertised = "Borrow up to $35,000."
+    proposal_data = {
+        **proposal(block="0-L1", quote=advertised),
+        "category": "disclosure", "policy_code": None,
+        "product_refs": ["disclosure:eligibility"],
+        "disclosure": {"key": "eligibility", "aspect": aspect} if aspect else None,
+    }
+    model = ScriptedModel({
+        "issues": [proposal_data] if aspect or copy == eligibility["text"] else [],
+        "policy_assessments": [coverage(code) for code in approved.policies],
+        "disclosure_assessments": [
+            coverage("eligibility", "satisfied", block="0-L2", quote=copy),
+            coverage("rate-qualification"),
+        ],
+    })
+    result = review_asset(
+        AssetSource("loan.txt", "text/plain", f"{advertised}\n{copy}".encode()),
+        approved, EMAIL, model,
+    )
+    assert len(result.findings) == findings
+    assert result.summary["unresolved_requirements"] == unresolved
+
+
+def test_discarded_unrelated_proposal_stays_inspectable_without_forcing_review() -> None:
+    approved = catalog(Category.PERSONAL_LOAN, EMAIL)
+    journal = MemoryJournal()
+    model = ScriptedModel({
+        "issues": [proposal(block="0-L1", quote="No guarantee", policy="UNKNOWN")],
+        "policy_assessments": [coverage(code) for code in approved.policies],
+        "disclosure_assessments": [coverage(key) for key in approved.disclosures],
+    })
+    result = review_asset(
+        AssetSource("loan.txt", "text/plain", b"Explore personal loans."),
+        approved, EMAIL, model, journal=journal,
+    )
+    assert result.summary["assessment"] == "no_issues_detected"
+    assert journal.results[Stage.CHECK_MISLEADING_CONTENT].result["rejected_issues"] == 1
+    assert "discarded model outputs" in str(result.summary["reviewer_notes"])
+
+
+@pytest.mark.parametrize(("copy", "revised_rule", "expected"), [
+    ("Personal loans from $2,000.", False, 0),
+    ("Borrow at prime plus two.", False, 1),
+    ("Compare 7 percent interest.", False, 1),
+    ("Personal loans from $2,000.", True, 1),
+])
+def test_rate_absence_guard_only_applies_to_known_numerical_rate_rule(
+    copy: str, revised_rule: bool, expected: int,
+) -> None:
+    approved = catalog(Category.PERSONAL_LOAN, EMAIL)
+    if revised_rule:
+        approved.policies["DSC-01"] = {
+            **approved.policies["DSC-01"], "revision": 2, "revision_id": "fixture-DSC-01-2",
+            "requirement": "Mention the availability of fixed rates with loan amounts.",
+        }
+    model = ScriptedModel({
+        "issues": [proposal(block="0-L1", quote=copy, policy="DSC-01")],
+        "policy_assessments": [
+            coverage("DSC-01", "issue", block="0-L1", quote=copy),
+            *(coverage(code) for code in approved.policies if code != "DSC-01"),
+        ],
+        "disclosure_assessments": [],
+    })
+    result = review_asset(
+        AssetSource("loan.txt", "text/plain", copy.encode()), approved, EMAIL, model,
+    )
+    assert sum(issue.policy_code == "DSC-01" for issue in result.findings) == expected

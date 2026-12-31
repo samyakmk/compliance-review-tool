@@ -5,9 +5,10 @@ import { DemoAssetFields } from '../../demo/DemoAssetFields'
 import { attachDemoAsset } from '../../demo/demoAssetFile'
 import { DemoDraftButton } from '../../demo/DemoDraftButton'
 import { useDemoDraft } from '../../demo/demoDrafts'
-import { AssetUploadField, prepareAsset } from '../AssetUploadField'
+import { AssetUploadField, prepareAssets } from '../AssetUploadField'
 import { RequestError } from '../RequestError'
 import { useSession } from '../Session'
+import { SupportingMaterialField } from './SupportingMaterial'
 
 export function RevisionUpload({ submission, onUploaded, refresh }: {
   submission: SubmissionDetail
@@ -32,14 +33,19 @@ export function RevisionUpload({ submission, onUploaded, refresh }: {
     form.set('title', submission.title)
     form.set('channel', submission.channel)
     form.set('audience', submission.audience)
-    form.set('context', JSON.stringify(submission.campaign_context))
+    const context = { ...submission.campaign_context }
+    const material = String(form.get('supporting_material') ?? '').trim()
+    if (material) context.supporting_material = material
+    else delete context.supporting_material
+    form.set('context', JSON.stringify(context))
+    form.delete('supporting_material')
     form.set('base_version_id', submission.version_id)
     inFlight.current = true
     setUploading(true)
     setError(undefined)
     try {
       await attachDemoAsset(form, 'demo-revision')
-      prepareAsset(form)
+      prepareAssets(form)
       key.current ??= crypto.randomUUID()
       await api<ReviewAccepted>(credential, `/api/submissions/${submission.id}/versions`, {
         method: 'POST',
@@ -62,31 +68,35 @@ export function RevisionUpload({ submission, onUploaded, refresh }: {
       <header className="panel-header flex-wrap">
         <span className="panel-icon"><UploadCloud size={18} aria-hidden="true" /></span>
         <div className="flex-1">
-          <h2 id="revision-heading" className="panel-title">Upload a revision</h2>
-          <p className="mt-0.5 text-xs text-muted">A new version starts its own compliance review.</p>
+          <h2 id="revision-heading" className="panel-title">Submit a revision</h2>
+          <p className="mt-0.5 text-xs text-muted">Include every file and link you want reviewed in the new version.</p>
         </div>
         <button type="button" className="button button-compact" aria-expanded={expanded} aria-controls="revision-form"
           disabled={uploading || accepted || generation.busy} onClick={() => setExpanded(!expanded)}>
-          {expanded ? 'Hide upload' : 'Revise asset'}
+          {expanded ? 'Hide form' : 'Revise submission'}
         </button>
       </header>
       <form hidden={!expanded} id="revision-form" onSubmit={(event) => void submit(event)}
         onChange={() => { key.current = undefined }} className="border-t border-line p-4 sm:p-5">
         <fieldset disabled={uploading || accepted || generation.busy} className="min-w-0 space-y-3">
-          <DemoDraftButton busy={generation.busy} onClick={() => {
+          {submission.media_type && <DemoDraftButton busy={generation.busy} onClick={() => {
             void generation.generate<{ creative: string }>(`revisions/${submission.id}/${submission.version_id}`, {}, (draft) => {
               key.current = undefined
               setError(undefined)
               setCopy(draft.creative)
             })
-          }}>Generate revised asset</DemoDraftButton>
+          }}>Generate revised asset</DemoDraftButton>}
           {generation.error !== undefined && <RequestError error={generation.error} />}
-          {copy === undefined ? <AssetUploadField /> : <DemoAssetFields copy={copy} onChange={setCopy}
-            image={submission.media_type.startsWith('image/')}
-            onUseFile={() => { key.current = undefined; setCopy(undefined) }} />}
+          <AssetUploadField initialLinks={submission.google_drive_links} onClearFiles={() => { key.current = undefined }}>
+            {copy !== undefined && <DemoAssetFields copy={copy} onChange={setCopy}
+              image={submission.media_type?.startsWith('image/')}
+              onUseFile={() => { key.current = undefined; setCopy(undefined) }} />}
+          </AssetUploadField>
+          <SupportingMaterialField initial={typeof submission.campaign_context.supporting_material === 'string'
+            ? submission.campaign_context.supporting_material : undefined} />
           {error !== undefined && <RequestError error={error} />}
           <button type="submit" className="button button-primary">
-            <Send size={16} aria-hidden="true" /> {uploading ? 'Uploading…' : 'Submit revised asset'}
+            <Send size={16} aria-hidden="true" /> {uploading ? 'Submitting…' : 'Submit revision'}
           </button>
         </fieldset>
       </form>

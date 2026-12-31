@@ -1,309 +1,157 @@
 {
   "sha256": "11275271d1f4f3fe4af67add89349ae467f8294ca926193f67f5b3d5628330f9",
-  "policy_codes": [
-    "CLM-02",
-    "CLM-03",
-    "DSC-01",
-    "SOC-01"
-  ],
-  "captures": [
-    {
-      "catalog_sha256": "23feccf2083c1f9377b28fdf57ea725726a3b936853b43e7e16da9c979010a27",
-      "model": "gpt-5.4-mini",
-      "elapsed_seconds": 4.889,
-      "responses": {
-        "VisualTranscript": {
-          "pages": [
-            {
-              "page": 1,
-              "blocks": [
-                {
-                  "text": "ClearPath",
-                  "region": "top"
-                },
-                {
-                  "text": "EVERYDAY REWARDS CARD",
-                  "region": "top"
-                },
-                {
-                  "text": "MAKE EVERYDAY COUNT",
-                  "region": "middle"
-                },
-                {
-                  "text": "Daily essentials.",
-                  "region": "middle"
-                },
-                {
-                  "text": "$0 annual fee.",
-                  "region": "middle"
-                },
-                {
-                  "text": "ClearPath",
-                  "region": "middle"
-                },
-                {
-                  "text": "Earn 2% cash back on eligible purchases.",
-                  "region": "bottom"
-                },
-                {
-                  "text": "Rewards apply to eligible purchases. Balance transfers, cash advances, fees and returned purchases are excluded.",
-                  "region": "bottom"
-                },
-                {
-                  "text": "See the rewards terms.",
-                  "region": "bottom"
-                },
-                {
-                  "text": "https://clearpath.example/rewards-terms",
-                  "region": "bottom"
-                },
-                {
-                  "text": "Explore the card",
-                  "region": "bottom"
-                }
-              ],
-              "has_unreadable_text": false
-            }
-          ]
-        },
-        "ContextReview": {
-          "issues": [],
-          "policy_assessments": [
-            {
-              "key": "CLM-02",
-              "status": "not_triggered",
-              "explanation": "The creative does not contain guaranteed approval or unconditional eligibility language. It only describes fees and rewards, with no approval/eligibility promise.",
-              "evidence": []
-            },
-            {
-              "key": "DSC-01",
-              "status": "not_triggered",
-              "explanation": "No numerical purchase APR claim appears in the visible creative. The APR disclosure requirement is therefore not triggered by the asset evidence provided.",
-              "evidence": []
-            },
-            {
-              "key": "CLM-03",
-              "status": "satisfied",
-              "explanation": "The rewards claim uses the approved 2% rate on eligible purchases and includes exclusions plus a terms reference.",
-              "evidence": [
-                {
-                  "block_id": "1-V7",
-                  "quote": "Earn 2% cash back on eligible purchases."
-                },
-                {
-                  "block_id": "1-V8",
-                  "quote": "Rewards apply to eligible purchases. Balance transfers, cash advances, fees and returned purchases are excluded."
-                },
-                {
-                  "block_id": "1-V9",
-                  "quote": "See the rewards terms."
-                },
-                {
-                  "block_id": "1-V10",
-                  "quote": "https://clearpath.example/rewards-terms"
-                }
-              ]
-            },
-            {
-              "key": "SOC-01",
-              "status": "satisfied",
-              "explanation": "The required rewards qualification appears in the visible creative before any truncation concern. The caption/body shows the qualification directly below the rewards claim.",
-              "evidence": [
-                {
-                  "block_id": "1-V7",
-                  "quote": "Earn 2% cash back on eligible purchases."
-                },
-                {
-                  "block_id": "1-V8",
-                  "quote": "Rewards apply to eligible purchases. Balance transfers, cash advances, fees and returned purchases are excluded."
-                },
-                {
-                  "block_id": "1-V9",
-                  "quote": "See the rewards terms."
-                }
-              ]
-            }
-          ],
-          "disclosure_assessments": [
-            {
-              "key": "purchase-apr",
-              "status": "not_triggered",
-              "explanation": "The visible creative contains no purchase APR statement, so the numerical APR disclosure is not triggered by this asset.",
-              "evidence": []
-            },
-            {
-              "key": "rewards-qualification",
-              "status": "satisfied",
-              "explanation": "The asset includes the required rewards qualification text and a visible rewards-terms link near the rewards claim.",
-              "evidence": [
-                {
-                  "block_id": "1-V7",
-                  "quote": "Earn 2% cash back on eligible purchases."
-                },
-                {
-                  "block_id": "1-V8",
-                  "quote": "Rewards apply to eligible purchases. Balance transfers, cash advances, fees and returned purchases are excluded."
-                },
-                {
-                  "block_id": "1-V9",
-                  "quote": "See the rewards terms."
-                },
-                {
-                  "block_id": "1-V10",
-                  "quote": "https://clearpath.example/rewards-terms"
-                }
-              ]
-            }
-          ]
-        }
+  "transcript": {
+    "pages": [
+      {
+        "page": 1,
+        "blocks": [
+          {
+            "text": "ClearPath",
+            "region": "top"
+          },
+          {
+            "text": "EVERYDAY REWARDS CARD",
+            "region": "top"
+          },
+          {
+            "text": "MAKE EVERYDAY COUNT",
+            "region": "middle"
+          },
+          {
+            "text": "Daily essentials.",
+            "region": "middle"
+          },
+          {
+            "text": "$0 annual fee.",
+            "region": "middle"
+          },
+          {
+            "text": "ClearPath",
+            "region": "middle"
+          },
+          {
+            "text": "Earn 2% cash back on eligible purchases.",
+            "region": "bottom"
+          },
+          {
+            "text": "Rewards apply to eligible purchases. Balance transfers, cash advances, fees and returned purchases are excluded.",
+            "region": "bottom"
+          },
+          {
+            "text": "See the rewards terms.",
+            "region": "bottom"
+          },
+          {
+            "text": "https://clearpath.example/rewards-terms",
+            "region": "bottom"
+          },
+          {
+            "text": "Explore the card",
+            "region": "bottom"
+          }
+        ],
+        "has_unreadable_text": false
       }
-    },
-    {
-      "catalog_sha256": "ff47dda45ad75aca61e9deaa7c45e5b0ba844be76a3378ab93b907c2ee69b31c",
-      "model": "gpt-5.4-mini",
-      "elapsed_seconds": 4.648,
-      "responses": {
-        "VisualTranscript": {
-          "pages": [
-            {
-              "page": 1,
-              "blocks": [
-                {
-                  "text": "ClearPath",
-                  "region": "top"
-                },
-                {
-                  "text": "EVERYDAY REWARDS CARD",
-                  "region": "top"
-                },
-                {
-                  "text": "MAKE EVERYDAY COUNT",
-                  "region": "middle"
-                },
-                {
-                  "text": "Daily essentials.",
-                  "region": "middle"
-                },
-                {
-                  "text": "$0 annual fee.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Earn 2% cash back on eligible purchases.",
-                  "region": "bottom"
-                },
-                {
-                  "text": "Rewards apply to eligible purchases. Balance transfers, cash advances, fees and returned purchases are excluded.",
-                  "region": "bottom"
-                },
-                {
-                  "text": "See the rewards terms.",
-                  "region": "bottom"
-                },
-                {
-                  "text": "https://clearpath.example/rewards-terms",
-                  "region": "bottom"
-                },
-                {
-                  "text": "Explore the card",
-                  "region": "bottom"
-                }
-              ],
-              "has_unreadable_text": false
-            }
-          ]
-        },
-        "ContextReview": {
-          "issues": [],
-          "policy_assessments": [
-            {
-              "key": "CLM-02",
-              "status": "not_triggered",
-              "explanation": "The creative contains no guaranteed approval or unconditional eligibility language.",
-              "evidence": []
-            },
-            {
-              "key": "DSC-01",
-              "status": "not_triggered",
-              "explanation": "No numerical purchase APR claim appears in the visible creative, so the APR disclosure requirement is not triggered.",
-              "evidence": []
-            },
-            {
-              "key": "CLM-03",
-              "status": "satisfied",
-              "explanation": "The rewards claim uses the approved rate on eligible purchases and is paired with exclusions and a rewards-terms link. Evidence shows both the claim and the required qualification materials.",
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Earn 2% cash back on eligible purchases."
-                },
-                {
-                  "block_id": "1-V7",
-                  "quote": "Rewards apply to eligible purchases. Balance transfers, cash advances, fees and returned purchases are excluded."
-                },
-                {
-                  "block_id": "1-V8",
-                  "quote": "See the rewards terms."
-                },
-                {
-                  "block_id": "1-V9",
-                  "quote": "https://clearpath.example/rewards-terms"
-                }
-              ]
-            },
-            {
-              "key": "SOC-01",
-              "status": "satisfied",
-              "explanation": "The required rewards qualifications are visible in the creative before any truncation, and the caption area includes the disclosure text and terms link.",
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Earn 2% cash back on eligible purchases."
-                },
-                {
-                  "block_id": "1-V7",
-                  "quote": "Rewards apply to eligible purchases. Balance transfers, cash advances, fees and returned purchases are excluded."
-                },
-                {
-                  "block_id": "1-V8",
-                  "quote": "See the rewards terms."
-                }
-              ]
-            }
-          ],
-          "disclosure_assessments": [
-            {
-              "key": "purchase-apr",
-              "status": "not_triggered",
-              "explanation": "No purchase APR claim is shown in the visible asset, so the APR disclosure is not required for this creative.",
-              "evidence": []
-            },
-            {
-              "key": "rewards-qualification",
-              "status": "satisfied",
-              "explanation": "The rewards-qualification disclosure appears in close proximity to the rewards claim and is followed by the rewards terms cue and visible URL. The copy matches the approved disclosure substance.",
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Earn 2% cash back on eligible purchases."
-                },
-                {
-                  "block_id": "1-V7",
-                  "quote": "Rewards apply to eligible purchases. Balance transfers, cash advances, fees and returned purchases are excluded."
-                },
-                {
-                  "block_id": "1-V8",
-                  "quote": "See the rewards terms."
-                },
-                {
-                  "block_id": "1-V9",
-                  "quote": "https://clearpath.example/rewards-terms"
-                }
-              ]
-            }
-          ]
-        }
+    ]
+  },
+  "review": {
+    "issues": [
+      {
+        "category": "disclosure",
+        "severity": "high",
+        "title": "Annual fee claim triggers additional credit disclosures",
+        "policy_code": "REG-Z16",
+        "product_refs": [
+          "term:annual_fee"
+        ],
+        "evidence": [
+          {
+            "block_id": "1-V5",
+            "quote": "$0 annual fee."
+          }
+        ],
+        "explanation": "The $0 annual fee claim is a negative reference to a covered membership fee. The submitted artwork does not show the applicable APRs or other applicable credit disclosures.",
+        "correction": "Remove the annual fee claim, or show the applicable APRs and other required terms in an approved format.",
+        "uncertainty": null
       }
-    }
-  ]
+    ],
+    "policy_assessments": [
+      {
+        "key": "CLM-02",
+        "status": "not_triggered",
+        "explanation": "The creative contains no guaranteed approval or unconditional eligibility language.",
+        "evidence": []
+      },
+      {
+        "key": "DSC-01",
+        "status": "not_triggered",
+        "explanation": "No numerical purchase APR claim appears in the visible creative, so the APR disclosure requirement is not triggered.",
+        "evidence": []
+      },
+      {
+        "key": "CLM-03",
+        "status": "satisfied",
+        "explanation": "The mockup shows the approved rewards rate, eligible purchases, the four exclusions and the fictional terms URL.",
+        "evidence": [
+          {
+            "block_id": "1-V7",
+            "quote": "Earn 2% cash back on eligible purchases."
+          },
+          {
+            "block_id": "1-V8",
+            "quote": "Balance transfers, cash advances, fees and returned purchases are excluded."
+          },
+          {
+            "block_id": "1-V10",
+            "quote": "https://clearpath.example/rewards-terms"
+          }
+        ]
+      },
+      {
+        "key": "SOC-01",
+        "status": "satisfied",
+        "explanation": "The qualifications are visible in the submitted artwork.",
+        "evidence": [
+          {
+            "block_id": "1-V8",
+            "quote": "Balance transfers, cash advances, fees and returned purchases are excluded."
+          }
+        ]
+      },
+      {
+        "key": "REG-Z16",
+        "status": "issue",
+        "explanation": "The annual-fee claim triggers disclosures missing from this creative.",
+        "evidence": [
+          {
+            "block_id": "1-V5",
+            "quote": "$0 annual fee."
+          }
+        ]
+      }
+    ],
+    "disclosure_assessments": [
+      {
+        "key": "purchase-apr",
+        "status": "not_triggered",
+        "explanation": "No purchase APR claim is shown in the visible asset, so the APR disclosure is not required for this creative.",
+        "evidence": []
+      },
+      {
+        "key": "rewards-qualification",
+        "status": "satisfied",
+        "explanation": "The submitted mockup shows the exclusions and the terms URL. Destination behavior is outside the static mockup.",
+        "evidence": [
+          {
+            "block_id": "1-V8",
+            "quote": "Balance transfers, cash advances, fees and returned purchases are excluded."
+          },
+          {
+            "block_id": "1-V10",
+            "quote": "https://clearpath.example/rewards-terms"
+          }
+        ]
+      }
+    ]
+  }
 }

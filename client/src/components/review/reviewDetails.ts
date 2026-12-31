@@ -1,13 +1,50 @@
-import type { Evidence, Finding, Severity } from '../../api'
+import type { Evidence, Execution, Finding, PolicySnapshot, ProductSnapshot, Severity } from '../../api'
 
 export const severityOrder: Severity[] = ['high', 'medium', 'low']
 
-export function prioritizeFindings(findings: Finding[], prioritizedIds: string[] = []) {
+export function prioritizeFindings(findings: Finding[], prioritizedIds: string[] = [], policies: Record<string, PolicySnapshot> = {}) {
   const positions = new Map(prioritizedIds.map((id, index) => [id, index]))
+  const regulatory = (finding: Finding) => finding.policy_code !== null && policies[finding.policy_code]?.kind === 'regulatory'
   return [...findings].sort((a, b) =>
-    severityOrder.indexOf(a.severity) - severityOrder.indexOf(b.severity)
+    Number(regulatory(b)) - Number(regulatory(a))
+    || severityOrder.indexOf(a.severity) - severityOrder.indexOf(b.severity)
     || (positions.get(a.id) ?? prioritizedIds.length) - (positions.get(b.id) ?? prioritizedIds.length),
   )
+}
+
+function changeSuggestion(finding: Finding, product: ProductSnapshot) {
+  if (!finding.correction.startsWith('Use the cited requirements to verify')) return finding.correction
+  const disclosureKey = finding.product_refs.find((ref) => ref.startsWith('disclosure:'))?.split(':')[1]
+  const wording = disclosureKey ? product.disclosures[disclosureKey] : undefined
+  if (finding.category === 'disclosure' && wording) {
+    return `Add or correct the applicable qualification. Approved wording: “${wording.text}”`
+  }
+  if (finding.category === 'misleading_claim') {
+    return `Revise or remove the quoted claim. ${finding.reasoning}`
+  }
+  return `Address the issue in the cited material. ${finding.reasoning}`
+}
+
+export function draftChangeRequest(execution: Execution) {
+  const dismissed = new Set(execution.dismissed_finding_ids)
+  const reviews = new Map(execution.assessments.map((item) => [item.target, item]))
+  const { findings, run, product } = execution
+  const ordered = prioritizeFindings(findings, run.summary?.prioritized_finding_ids, run.policies)
+  const lines = ordered.filter((finding) => !dismissed.has(finding.id) &&
+    reviews.get(`policy:${finding.policy_code}`)?.judgment !== 'cleared').map((finding) => {
+    const reviewed = reviews.get(`finding:${finding.id}`)
+    const evidence = finding.evidence[0]
+    const quote = evidence?.quote.trim().replace(/\s+/g, ' ').slice(0, 180)
+    const location = evidence ? ` (${evidence.locator}${quote ? `, “${quote}”` : ''})` : ''
+    const change = reviewed?.correction || changeSuggestion(finding, product)
+    return `- ${finding.title}${location}. ${change}`
+  })
+  for (const review of reviews.values()) {
+    if (review.target.startsWith('manual:') && review.judgment === 'issue') {
+      lines.push(`- ${review.correction}`)
+    }
+  }
+  return lines.slice(0, 8).join('\n').slice(0, 3800)
 }
 
 export function textLines(text: string) {
@@ -22,7 +59,7 @@ export function evidenceLine(lines: string[], evidence: Evidence) {
   const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
   const quote = normalize(evidence.quote)
   if (!quote) return undefined
-  const located = Number(/^line (\d+)$/i.exec(evidence.locator)?.[1]) - 1
+  const located = Number(/^(?:File \d+ · )?line (\d+)$/i.exec(evidence.locator)?.[1]) - 1
   if (lines[located] !== undefined && normalize(lines[located]).includes(quote)) return located
   const first = lines.findIndex((line) => normalize(line).includes(quote))
   if (first >= 0 && !lines.slice(first + 1).some((line) => normalize(line).includes(quote))) return first

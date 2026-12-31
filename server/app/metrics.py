@@ -10,6 +10,7 @@ from app.models import (
     AuditEvent,
     Decision,
     Outcome,
+    ReviewMode,
     ReviewRun,
     Role,
     RunStatus,
@@ -40,6 +41,7 @@ def review_metrics(session: Session, actor: Principal) -> ReviewMetrics:
             SubmissionVersion.id,
             SubmissionVersion.submission_id,
             SubmissionVersion.number,
+            SubmissionVersion.asset_id,
             SubmissionVersion.created_at,
             Submission.created_at.label("first_submitted_at"),
             func.max(SubmissionVersion.number)
@@ -111,6 +113,7 @@ def review_metrics(session: Session, actor: Principal) -> ReviewMetrics:
         )
         .select_from(versions)
         .join(ReviewRun, ReviewRun.version_id == v.id)
+        .where(v.asset_id.is_not(None))
         .group_by(v.demo)
         .subquery()
     )
@@ -118,8 +121,9 @@ def review_metrics(session: Session, actor: Principal) -> ReviewMetrics:
     actions = (
         select(
             v.demo,
-            func.count().filter(AuditEvent.action == AuditAction.FINDING_OVERRIDDEN)
-            .label("overrides"),
+            func.count().filter(AuditEvent.action.in_({
+                AuditAction.FINDING_OVERRIDDEN, AuditAction.REVIEW_ADJUSTED,
+            })).label("overrides"),
             func.count().filter(AuditEvent.action == AuditAction.REVIEWER_ASSIGNED)
             .label("assignments"),
             func.count().filter(and_(
@@ -134,6 +138,22 @@ def review_metrics(session: Session, actor: Principal) -> ReviewMetrics:
         .subquery()
     )
 
+    assisted = Decision.review_mode == ReviewMode.ASSISTED
+    manual = Decision.review_mode == ReviewMode.MANUAL
+    handling = (
+        select(
+            v.demo,
+            func.count().filter(assisted).label("assisted_samples"),
+            func.count().filter(manual).label("manual_samples"),
+            func.percentile_cont(0.5).within_group(Decision.handling_seconds)
+            .filter(assisted).label("median_assisted_handling_seconds"),
+            func.percentile_cont(0.5).within_group(Decision.handling_seconds)
+            .filter(manual).label("median_manual_handling_seconds"),
+        )
+        .select_from(versions).join(Decision, Decision.version_id == v.id)
+        .where(Decision.handling_seconds.is_not(None)).group_by(v.demo).subquery()
+    )
+
     query = (
         select(
             *workflow.c,
@@ -145,10 +165,15 @@ def review_metrics(session: Session, actor: Principal) -> ReviewMetrics:
             *(func.coalesce(actions.c[name], 0).label(name) for name in (
                 "overrides", "assignments", "reruns",
             )),
+            func.coalesce(handling.c.assisted_samples, 0).label("assisted_samples"),
+            func.coalesce(handling.c.manual_samples, 0).label("manual_samples"),
+            handling.c.median_assisted_handling_seconds,
+            handling.c.median_manual_handling_seconds,
         )
         .select_from(workflow)
         .outerjoin(attempts, attempts.c.demo == workflow.c.demo)
         .outerjoin(actions, actions.c.demo == workflow.c.demo)
+        .outerjoin(handling, handling.c.demo == workflow.c.demo)
     )
     rows = {
         row["demo"]: Throughput.model_validate(row) for row in session.execute(query).mappings()

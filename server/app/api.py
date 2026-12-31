@@ -22,12 +22,13 @@ from fastapi import (
 )
 from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, StrictBool, TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.types import Message
 
 from app.api_types import (
+    AssessmentInput,
     AuditEntry,
     DecisionInput,
     DecisionState,
@@ -42,6 +43,7 @@ from app.api_types import (
     RunState,
     SubmissionDetail,
     SubmissionSummary,
+    UploadedAsset,
 )
 from app.auth import (
     AccessDenied,
@@ -55,9 +57,12 @@ from app.catalog import current_products
 from app.data import (
     Campaign,
     InvalidInput,
+    Materials,
     Upload,
+    additional_asset_metadata,
     assign_reviewer,
     get_version,
+    google_drive_link,
     read_asset,
     submission_overview,
 )
@@ -69,13 +74,16 @@ from app.demo_profiles import (
     demo_access_enabled,
     find_demo_account,
 )
+from app.demo_reset import restore_demo_defaults
 from app.engine.extract import SUPPORTED_TYPES
 from app.engine.types import ENGINE_VERSION
 from app.engine.worker import queue_revision, queue_submission
 from app.metrics import review_metrics
 from app.models import (
     MAX_ASSET_BYTES,
+    MAX_ASSETS,
     Account,
+    AuditEvent,
     Channel,
     Decision,
     FindingOverride,
@@ -87,11 +95,13 @@ from app.models import (
     Role,
 )
 from app.review_requests import once, request_digest
+from app.review_supervision import Assessment
 from app.reviews import (
     list_review_progress,
     override_finding,
     queue_review,
     read_review,
+    record_assessment,
     record_decision,
     review_progress,
     submission_audit,
@@ -149,7 +159,7 @@ context_adapter = TypeAdapter(dict[str, JsonValue])
 class AssetUploadRoute(APIRoute):
     def get_route_handler(self) -> Callable[[Request], Coroutine[object, object, Response]]:
         handle = super().get_route_handler()
-        limit = MAX_ASSET_BYTES + 128 * 1024  # Allow space for multipart metadata.
+        limit = MAX_ASSETS * MAX_ASSET_BYTES + 128 * 1024  # Include multipart metadata.
 
         async def limited(request: Request) -> Response:
             media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
@@ -221,6 +231,15 @@ def asset_upload(file: UploadFile) -> Upload:
     return Upload(file.filename or "", media_type, content)
 
 
+def submitted_materials(files: list[UploadFile] | None, links: list[str] | None) -> Materials:
+    files = files or []
+    links = links or []
+    if not 1 <= len(files) + len(links) <= MAX_ASSETS:
+        raise InvalidInput(f"Add between 1 and {MAX_ASSETS} files or Google Drive links.")
+    urls = tuple(google_drive_link(link) for link in links)
+    return Materials(tuple(asset_upload(file) for file in files), urls)
+
+
 def campaign_payload(campaign: Campaign) -> JsonObject:
     return {
         "title": campaign.title,
@@ -275,7 +294,9 @@ def my_submissions(
     response.headers["Cache-Control"] = "private, no-store"
     with review_errors():
         return [
-            SubmissionSummary.model_validate({**record, "severity": None, "finding_count": 0})
+            SubmissionSummary.model_validate({
+                **record, "severity": None, "finding_count": 0, "needs_verification": False,
+            })
             for record in submission_overview(session, actor, own=True)
         ]
 
@@ -304,10 +325,23 @@ def submission_versions(
     records = submission_overview(session, actor, submission_id, include_history=include_history)
     if not records:
         raise MissingRecord("Submission not found.")
-    details = [SubmissionDetail.model_validate(record) for record in records]
+    attachments: dict[UUID, list[UploadedAsset]] = {}
+    for asset in additional_asset_metadata(session, [record.version_id for record in records]):
+        attachments.setdefault(asset.version_id, []).append(UploadedAsset.model_validate(asset))
+    details = []
+    for record in records:
+        detail = SubmissionDetail.model_validate(record)
+        if record.asset_id is not None:
+            detail.files = [UploadedAsset(
+                id=record.asset_id, filename=record.filename, media_type=record.media_type,
+                size_bytes=record.size_bytes, sha256=record.asset_sha256,
+            ), *attachments.get(record.version_id, [])]
+        details.append(detail)
     if actor.role == Role.SUBMITTER:
         return [
-            detail.model_copy(update={"severity": None, "finding_count": 0}) for detail in details
+            detail.model_copy(update={
+                "severity": None, "finding_count": 0, "needs_verification": False,
+            }) for detail in details
         ]
     return details
 
@@ -392,8 +426,46 @@ def decide(
                 session, actor, version_id, decision.outcome, reason, run_id=decision.run_id,
                 expected_decision_id=decision.expected_decision_id
                 if "expected_decision_id" in decision.model_fields_set else False,
+                expected_review_state_id=decision.expected_review_state_id
+                if "expected_review_state_id" in decision.model_fields_set else False,
+                handoff_reviewer_id=decision.handoff_reviewer_id,
+                expected_reviewer_id=decision.expected_reviewer_id
+                if "expected_reviewer_id" in decision.model_fields_set else False,
+                review_mode=decision.review_mode,
+                handling_seconds=decision.handling_seconds,
             ),
         ))
+        session.commit()
+        return result
+
+
+@router.post(
+    "/versions/{version_id}/reviews/{run_id}/assessments", status_code=201, tags=["reviews"],
+)
+def set_assessment(
+    version_id: UUID, run_id: UUID, assessment: AssessmentInput, actor: Actor,
+    session: DatabaseSession, response: Response, idempotency_key: IdempotencyKey,
+) -> Assessment:
+    response.headers["Cache-Control"] = "private, no-store"
+    with review_errors():
+        require_role(actor, Role.REVIEWER)
+        reason, correction, evidence = (
+            assessment.reason.strip(), assessment.correction.strip(), assessment.evidence.strip(),
+        )
+        payload = assessment.model_copy(update={
+            "reason": reason, "correction": correction, "evidence": evidence,
+        }).model_dump(mode="json")
+        digest = request_digest({
+            "action": "assessment", "version_id": str(version_id), "run_id": str(run_id), **payload,
+        })
+        event = once(
+            session, actor, idempotency_key, digest, AuditEvent, lambda: record_assessment(
+                session, actor, version_id, run_id, assessment.target, assessment.judgment,
+                reason, correction, evidence, assessment.expected_assessment_id,
+                assessment.finding_severity,
+            ),
+        )
+        result = Assessment.from_event(event)
         session.commit()
         return result
 
@@ -432,12 +504,13 @@ def submit(
     idempotency_key: IdempotencyKey,
     product_id: Annotated[UUID, Form()],
     campaign: CampaignForm,
-    file: Annotated[UploadFile, File()],
+    file: Annotated[list[UploadFile] | None, File()] = None,
+    google_drive_url: Annotated[list[str] | None, Form()] = None,
     due_on: Annotated[date | None, Form()] = None,
 ) -> ReviewAccepted:
     with review_errors():
         require_role(actor, Role.SUBMITTER)
-        upload = asset_upload(file)
+        upload = submitted_materials(file, google_drive_url)
         digest = request_digest({
             "action": "submit",
             "product_id": str(product_id),
@@ -458,12 +531,13 @@ def revise(
     response: Response,
     idempotency_key: IdempotencyKey,
     campaign: CampaignForm,
-    file: Annotated[UploadFile, File()],
+    file: Annotated[list[UploadFile] | None, File()] = None,
+    google_drive_url: Annotated[list[str] | None, Form()] = None,
     base_version_id: Annotated[UUID | None, Form()] = None,
 ) -> ReviewAccepted:
     with review_errors():
         require_role(actor, Role.SUBMITTER)
-        upload = asset_upload(file)
+        upload = submitted_materials(file, google_drive_url)
         payload: JsonObject = {
             "action": "revise", "submission_id": str(submission_id),
             "campaign": campaign_payload(campaign),
@@ -564,6 +638,28 @@ def demo_profiles(session: DatabaseSession, response: Response) -> list[DemoProf
     return profiles
 
 
+class DemoRestoreInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirmed: StrictBool
+
+
+def require_demo_restore(request: Request) -> None:
+    require_demo_access(request)
+    origin = f"{request.url.scheme}://{request.url.netloc}"
+    if request.headers.get("origin") != origin:
+        raise HTTPException(403, "Restore must be requested from the local ClearPath demo page.")
+
+
+@router.post("/demo/reset", tags=["demo"], dependencies=[Depends(require_demo_restore)])
+def reset_demo(data: DemoRestoreInput, session: DatabaseSession) -> dict[str, int]:
+    if not data.confirmed:
+        raise HTTPException(422, "Confirm that you want to restore the demo data.")
+    with review_errors(), session.begin():
+        restored = restore_demo_defaults(session)
+    return {"submissions": restored}
+
+
 class AccountIdentity(BaseModel):
     id: UUID
     email: str
@@ -592,14 +688,32 @@ def who_am_i(actor: Actor, session: DatabaseSession, response: Response) -> Acco
 
 
 @router.get(
+    "/versions/{version_id}/assets/{asset_id}",
+    tags=["submissions"],
+    response_class=Response,
+    responses={200: {"content": {"application/octet-stream": {}}}},
+)
+def download_attachment(
+    version_id: UUID, asset_id: UUID, actor: Actor, session: DatabaseSession,
+) -> Response:
+    return asset_response(version_id, actor, session, asset_id)
+
+
+@router.get(
     "/versions/{version_id}/asset",
     tags=["submissions"],
     response_class=Response,
     responses={200: {"content": {"application/octet-stream": {}}}},
 )
 def download_asset(version_id: UUID, actor: Actor, session: DatabaseSession) -> Response:
+    return asset_response(version_id, actor, session)
+
+
+def asset_response(
+    version_id: UUID, actor: Principal, session: Session, asset_id: UUID | None = None,
+) -> Response:
     try:
-        asset = read_asset(session, actor, version_id)
+        asset = read_asset(session, actor, version_id, asset_id)
     except AccessDenied as error:
         raise HTTPException(status_code=403, detail=str(error)) from error
     except MissingRecord as error:

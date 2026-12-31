@@ -28,6 +28,7 @@ type JsonValue = str | int | float | bool | None | list[JsonValue] | dict[str, J
 type JsonObject = dict[str, JsonValue]
 
 MAX_ASSET_BYTES = 5 * 1024 * 1024
+MAX_ASSETS = 10
 
 
 class Category(StrEnum):
@@ -110,6 +111,19 @@ class AuditAction(StrEnum):
     REVIEW_FINISHED = "review_finished"
     DECISION_RECORDED = "decision_recorded"
     FINDING_OVERRIDDEN = "finding_overridden"
+    REVIEW_ADJUSTED = "review_adjusted"
+
+
+class ReviewJudgment(StrEnum):
+    CLEARED = "cleared"
+    ISSUE = "issue"
+    UNCERTAIN = "uncertain"
+    USE_AUTOMATION = "use_automation"
+
+
+class ReviewMode(StrEnum):
+    ASSISTED = "assisted"
+    MANUAL = "manual"
 
 
 class ApprovedTerm(TypedDict):
@@ -276,17 +290,38 @@ class SubmissionVersion(Record, Base):
         UniqueConstraint("submission_id", "number"),
         UniqueConstraint("id", "product_id"),
         CheckConstraint("number > 0", name="positive_number"),
+        CheckConstraint(
+            "jsonb_typeof(google_drive_links) = 'array' AND "
+            f"jsonb_array_length(google_drive_links) BETWEEN 0 AND {MAX_ASSETS} AND "
+            "(asset_id IS NOT NULL OR jsonb_array_length(google_drive_links) > 0)",
+            name="marketing_assets",
+        ),
     )
 
     submission_id: Mapped[UUID]
     product_id: Mapped[UUID]
     number: Mapped[int]
-    asset_id: Mapped[UUID] = mapped_column(ForeignKey("assets.id"), unique=True)
+    asset_id: Mapped[UUID | None] = mapped_column(ForeignKey("assets.id"), unique=True)
+    google_drive_links: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     created_by_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"))
     title: Mapped[str] = mapped_column(String(200))
     channel: Mapped[Channel] = mapped_column(choices(Channel, "channel"))
     audience: Mapped[str] = mapped_column(String(200))
     campaign_context: Mapped[JsonObject] = mapped_column(JSONB)
+
+
+class VersionAttachment(Base):
+    __tablename__ = "version_attachments"
+    __table_args__ = (
+        CheckConstraint(f"position BETWEEN 2 AND {MAX_ASSETS}", name="additional_position"),
+    )
+
+    version_id: Mapped[UUID] = mapped_column(
+        ForeignKey("submission_versions.id", deferrable=True, initially="DEFERRED"),
+        primary_key=True,
+    )
+    position: Mapped[int] = mapped_column(primary_key=True)
+    asset_id: Mapped[UUID] = mapped_column(ForeignKey("assets.id"), unique=True)
 
 
 class ReviewRun(Record, Base):
@@ -360,7 +395,7 @@ class ReviewRequest(Base):
     __tablename__ = "review_requests"
     __table_args__ = (
         CheckConstraint(
-            "num_nonnulls(run_id, decision_id, override_id) = 1", name="one_result",
+            "num_nonnulls(run_id, decision_id, override_id, assessment_id) = 1", name="one_result",
         ),
     )
 
@@ -371,6 +406,9 @@ class ReviewRequest(Base):
     decision_id: Mapped[UUID | None] = mapped_column(ForeignKey("decisions.id"), unique=True)
     override_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("finding_overrides.id"), unique=True,
+    )
+    assessment_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("audit_events.id"), unique=True,
     )
 
 
@@ -432,6 +470,13 @@ class Decision(Record, Base):
             ["run_id", "version_id"], ["review_runs.id", "review_runs.version_id"]
         ),
         CheckConstraint("length(btrim(reason)) > 0", name="reason_required"),
+        CheckConstraint(
+            "(review_mode IS NULL AND handling_seconds IS NULL) OR "
+            "(review_mode IS NOT NULL AND review_mode IN ('assisted', 'manual') "
+            "AND handling_seconds IS NOT NULL "
+            "AND handling_seconds BETWEEN 1 AND 14400)",
+            name="valid_handling_sample",
+        ),
     )
 
     version_id: Mapped[UUID] = mapped_column(ForeignKey("submission_versions.id"), index=True)
@@ -439,6 +484,8 @@ class Decision(Record, Base):
     reviewer_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"))
     outcome: Mapped[Outcome] = mapped_column(choices(Outcome, "outcome"))
     reason: Mapped[str] = mapped_column(Text)
+    review_mode: Mapped[str | None] = mapped_column(String(8))
+    handling_seconds: Mapped[int | None]
 
 
 class FindingOverride(Record, Base):

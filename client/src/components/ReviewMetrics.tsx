@@ -37,7 +37,7 @@ function Cohort({ title, data, demo = false }: { title: string; data: Throughput
     <section className="space-y-2.5">
       <h3 className="text-sm font-extrabold">{title}</h3>
       <dl className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric label="Approved submissions" value={`${data.approvals} of ${data.submissions}`}
+        <Metric label="Recorded approvals" value={`${data.approvals} of ${data.submissions}`}
           detail={`${count(data.decided_versions, 'version')} with a decision`} />
         <Metric label="Revisions" value={data.revisions}
           detail={`Across ${count(data.revised_submissions, 'submission')}`} />
@@ -57,6 +57,10 @@ function Cohort({ title, data, demo = false }: { title: string; data: Throughput
           <Metric label="Median to approval" value={duration(data.median_approval_seconds)}
             detail="Elapsed from initial submission to current approval" />
         </>}
+        {data.assisted_samples > 0 && <Metric label="Median active time · Assisted"
+          value={duration(data.median_assisted_handling_seconds)} detail={count(data.assisted_samples, 'timed decision')} />}
+        {data.manual_samples > 0 && <Metric label="Median active time · Manual"
+          value={duration(data.median_manual_handling_seconds)} detail={count(data.manual_samples, 'timed decision')} />}
       </dl>
     </section>
   )
@@ -95,7 +99,7 @@ export function ReviewMetrics() {
               At an assumed {data.manual_minutes_per_version} minutes of manual screening per version,
               screening {count(screened, 'version')} would take{' '}
               {estimatedMinutes === 0 ? '0 min' : duration(estimatedMinutes * 60)}.
-              Reviewer handling time is outside ClearPath’s instrumentation.
+              Timed decisions reflect the active time reviewers recorded in the workspace.
             </p>
           </aside>
         </>}

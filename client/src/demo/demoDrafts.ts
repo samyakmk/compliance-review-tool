@@ -1,14 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, type CatalogPolicy, type CatalogProduct, type Channel, type Credential } from '../api'
 
-export const scenarios = {
-  qualified: 'Qualified offer',
-  mismatch: 'Conflicting claim',
-  omission: 'Missing product disclosure',
-  judgment: 'Needs reviewer judgment',
-} as const
-export type Scenario = keyof typeof scenarios
-
 export type CampaignDraft = {
   title: string
   product_id: string
@@ -17,7 +9,6 @@ export type CampaignDraft = {
   purpose: string
   due_on: string
   creative: string
-  scenario: Scenario
 }
 
 export type ProductDraft = Pick<CatalogProduct, 'code' | 'category' | 'name' | 'terms' | 'claims' | 'disclosures'>

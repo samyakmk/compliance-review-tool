@@ -8,10 +8,17 @@ from threading import Event
 from uuid import UUID
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, sessionmaker, undefer
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.auth import MissingRecord, Principal, StateConflict
-from app.data import Campaign, Upload, create_submission, revise_submission
+from app.data import (
+    Campaign,
+    Materials,
+    Upload,
+    create_submission,
+    revise_submission,
+    version_files,
+)
 from app.db import database_url, session_factory
 from app.engine.pipeline import review_asset
 from app.engine.provider import OpenAIReviewModel
@@ -26,7 +33,6 @@ from app.engine.types import (
     json_object,
 )
 from app.models import (
-    Asset,
     JsonObject,
     Organization,
     Product,
@@ -120,36 +126,50 @@ def _execute_started_review(
     provider = None
     try:
         with factory() as session:
-            run, version, asset, product, revision, organization = session.execute(
-                select(ReviewRun, SubmissionVersion, Asset, Product, ProductRevision, Organization)
+            claimed = session.execute(
+                select(ReviewRun, SubmissionVersion, Product, ProductRevision, Organization)
                 .join(SubmissionVersion, SubmissionVersion.id == ReviewRun.version_id)
-                .join(Asset, Asset.id == SubmissionVersion.asset_id)
                 .join(Submission, Submission.id == SubmissionVersion.submission_id)
                 .join(Organization, Organization.id == Submission.organization_id)
                 .join(Product, Product.id == ReviewRun.product_id)
                 .join(ProductRevision, ProductRevision.id == ReviewRun.product_revision_id)
                 .where(ReviewRun.id == run_id)
-                .options(undefer(Asset.content))
-            ).one()
-            source = AssetSource(asset.filename, asset.media_type, asset.content)
+            ).one_or_none()
+            if claimed is None:
+                return RunStatus.FAILED
+            run, version, product, revision, organization = claimed
+            sources = tuple(AssetSource(asset.filename, asset.media_type, asset.content)
+                            for asset in version_files(session, version))
+            link_count = len(version.google_drive_links)
             catalog = Catalog(
                 str(revision.id), product.category, revision.name, revision.terms,
                 revision.claims, revision.disclosures, run.policies,
             )
             scope = Scope(version.channel, organization.kind)
+            supporting_material = version.campaign_context.get("supporting_material")
 
+        journal = DatabaseJournal(factory, run_id)
+        if not sources:
+            journal.start(Stage.EXTRACT_CONTENT, {"google_drive_link_count": link_count})
+            raise ReviewError(
+                "manual_review_required", "Open the Google Drive links to review them.",
+            )
         if model is None:
             provider = OpenAIReviewModel()
             model = provider
-        review_asset(source, catalog, scope, model, journal=DatabaseJournal(factory, run_id))
+        review_asset(
+            sources[0], catalog, scope, model, journal=journal,
+            supporting_material=supporting_material if isinstance(supporting_material, str) else "",
+            additional_assets=sources[1:], google_drive_link_count=link_count,
+        )
     except ReviewError as error:
         _record_execution_failure(factory, run_id, str(error), retryable=error.retryable)
         return RunStatus.FAILED
     except Exception as error:
-        expired = not _record_execution_failure(
+        no_longer_active = not _record_execution_failure(
             factory, run_id, "internal_error: The review could not complete.",
         )
-        if expired and isinstance(error, StateConflict):
+        if no_longer_active and isinstance(error, (MissingRecord, StateConflict)):
             return RunStatus.FAILED
         raise
     finally:
@@ -167,8 +187,8 @@ def _record_execution_failure(
                 session, run_id, error,
                 retry_at=datetime.now(UTC) + RETRY_DELAY if retryable else None,
             )
-        except StateConflict:
-            # Recovery can close the attempt while an earlier worker is still returning.
+        except (MissingRecord, StateConflict):
+            # A reset can remove the run, or recovery can close it while the worker returns.
             return False
     return True
 
@@ -221,7 +241,8 @@ def run_worker(factory: sessionmaker[Session], stop: Event) -> None:
 
 
 def queue_submission(
-    session: Session, actor: Principal, product_id: UUID, campaign: Campaign, upload: Upload,
+    session: Session, actor: Principal, product_id: UUID, campaign: Campaign,
+    upload: Upload | Materials,
     *, due_on: date | None = None,
 ) -> tuple[SubmissionVersion, ReviewRun]:
     version = create_submission(session, actor, product_id, campaign, upload, due_on=due_on)
@@ -229,7 +250,8 @@ def queue_submission(
 
 
 def queue_revision(
-    session: Session, actor: Principal, submission_id: UUID, campaign: Campaign, upload: Upload,
+    session: Session, actor: Principal, submission_id: UUID, campaign: Campaign,
+    upload: Upload | Materials,
     *, base_version_id: UUID | None = None,
 ) -> tuple[SubmissionVersion, ReviewRun]:
     version = revise_submission(

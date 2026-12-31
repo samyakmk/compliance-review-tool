@@ -1,7 +1,7 @@
 """Idempotent fictional ClearPath reference data and local credential issuance."""
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -17,8 +17,35 @@ from app.catalog import (
     publish_product,
 )
 from app.db import database_url, session_factory
-from app.demo import seed_demo_submissions
-from app.models import Account, Category, Channel, Organization, OrganizationKind, PolicyKind, Role
+from app.engine.advertising import (
+    AFFILIATE_REQUIREMENT,
+    APPROVAL_REQUIREMENT,
+    APR_RANGE_REQUIREMENT,
+    CARD_ADVERTISING,
+    CARD_REQUIREMENT,
+    CARD_REWARDS_REQUIREMENT,
+    CREDIT_INQUIRY_REQUIREMENT,
+    DISCLOSURE_CONDITIONS,
+    LEGACY_APR_RANGE_REQUIREMENT,
+    LEGACY_PREQUALIFICATION_REQUIREMENT,
+    LOAN_ADVERTISING,
+    LOAN_REQUIREMENT,
+    LOAN_TERMS_REQUIREMENT,
+    MORTGAGE_ADVERTISING,
+    MORTGAGE_REQUIREMENT,
+    PREQUALIFICATION_REQUIREMENT,
+)
+from app.models import (
+    Account,
+    Category,
+    Channel,
+    Organization,
+    OrganizationKind,
+    PolicyKind,
+    PolicyRevision,
+    ProductRevision,
+    Role,
+)
 
 PRODUCTS = (
     ProductPublication(
@@ -57,11 +84,11 @@ PRODUCTS = (
             "rate-qualification": {
                 "text": "Fixed APRs range from 6.99% to 24.99%. Your APR depends on "
                 "creditworthiness, loan amount and repayment term.",
-                "condition": "Required beside any numerical APR claim.",
+                "condition": DISCLOSURE_CONDITIONS["rate-qualification"],
             },
             "eligibility": {
                 "text": "Loans are subject to eligibility and credit approval.",
-                "condition": ("Required with amounts and application or qualification claims."),
+                "condition": DISCLOSURE_CONDITIONS["eligibility"],
             },
         },
     ),
@@ -92,21 +119,20 @@ PRODUCTS = (
             },
             "no-annual-fee": {
                 "text": "$0 annual fee.",
-                "condition": "Describe the annual fee only.",
+                "condition": "Describe the annual fee only. Include the applicable credit "
+                "disclosures triggered by the claim under REG-Z16.",
             },
         },
         disclosures={
             "purchase-apr": {
                 "text": "Variable purchase APR of 17.49% to 27.49%, based on creditworthiness. "
                 "The APR may change with the prime rate.",
-                "condition": "Required beside any numerical purchase APR claim.",
+                "condition": DISCLOSURE_CONDITIONS["purchase-apr"],
             },
             "rewards-qualification": {
                 "text": "Rewards apply to eligible purchases. Balance transfers, cash advances, "
                 "fees and returned purchases are excluded. See the rewards terms.",
-                "condition": (
-                    "Required with rewards claims alongside a link to the rewards terms."
-                ),
+                "condition": DISCLOSURE_CONDITIONS["rewards-qualification"],
             },
         },
     ),
@@ -140,40 +166,36 @@ PRODUCTS = (
             "prequalification": {
                 "text": "Prequalification is an estimate and does not guarantee loan approval "
                 "or lock a rate. Final terms depend on a full application and underwriting.",
-                "condition": "Required when inviting customers to prequalify.",
+                "condition": DISCLOSURE_CONDITIONS["prequalification"],
             },
             "estimate-validity": {
                 "text": "Estimates are valid for up to 60 days if your information stays current.",
-                "condition": "Required when discussing how long an estimate remains valid.",
+                "condition": DISCLOSURE_CONDITIONS["estimate-validity"],
             },
         },
     ),
 )
 
-POLICIES = (
+LEGACY_POLICIES = (
     PolicyPublication(
         "CLM-02",
         "Approval and eligibility claims",
         PolicyKind.REGULATORY,
-        "Flag guaranteed approval or unconditional eligibility whenever the approved product terms "
-        "require credit approval, underwriting or other checks.",
+        APPROVAL_REQUIREMENT,
         "Fictional U.S. consumer-finance advertising rule, ClearPath simulation §1",
     ),
     PolicyPublication(
         "DSC-01",
         "Numerical APR claims",
         PolicyKind.REGULATORY,
-        "Express numerical annual borrowing rates as APR and match the current approved range and "
-        "fixed or variable description. Include the applicable rate qualification "
-        "beside the claim.",
+        LEGACY_APR_RANGE_REQUIREMENT,
         "Fictional U.S. consumer-credit disclosure rule, ClearPath simulation §2",
     ),
     PolicyPublication(
         "PL-01",
         "Personal loan amounts and terms",
         PolicyKind.INTERNAL,
-        "Use the approved loan amount range and repayment "
-        "options. Pair loan amount or qualification claims with the eligibility disclosure.",
+        LOAN_TERMS_REQUIREMENT,
         "Fictional ClearPath Personal Lending Copy Standard §1",
         category=Category.PERSONAL_LOAN,
     ),
@@ -181,8 +203,7 @@ POLICIES = (
         "CLM-03",
         "Credit card rewards",
         PolicyKind.INTERNAL,
-        "Use the approved rewards rate on eligible purchases. Include exclusions and a link to "
-        "the rewards terms. Flag universal rewards language such as 'with no exceptions'.",
+        CARD_REWARDS_REQUIREMENT,
         "Fictional ClearPath Card Rewards Standard §1",
         category=Category.CREDIT_CARD,
     ),
@@ -190,8 +211,7 @@ POLICIES = (
         "MQ-01",
         "Mortgage prequalification",
         PolicyKind.REGULATORY,
-        "Describe prequalification as an estimate. Include the approved statement about approval, "
-        "rate lock and underwriting near the invitation to prequalify.",
+        LEGACY_PREQUALIFICATION_REQUIREMENT,
         "Fictional U.S. mortgage advertising rule, ClearPath simulation §3",
         category=Category.MORTGAGE_PREQUALIFICATION,
     ),
@@ -199,8 +219,7 @@ POLICIES = (
         "MQ-02",
         "Credit inquiry claims",
         PolicyKind.INTERNAL,
-        "Limit soft inquiry claims to prequalification with the customer's permission. Flag "
-        "claims that the full application cannot affect credit.",
+        CREDIT_INQUIRY_REQUIREMENT,
         "Fictional ClearPath Homebuyer Copy Standard §2",
         category=Category.MORTGAGE_PREQUALIFICATION,
     ),
@@ -208,8 +227,7 @@ POLICIES = (
         "AFF-01",
         "Affiliate relationship disclosure",
         PolicyKind.INTERNAL,
-        "Disclose the paid relationship with ClearPath before or beside the first call to action "
-        "on every affiliate placement.",
+        AFFILIATE_REQUIREMENT,
         "Fictional ClearPath Affiliate Agreement §4",
         organization_kind=OrganizationKind.AFFILIATE,
     ),
@@ -220,6 +238,59 @@ POLICIES = (
         "Place required qualifications in the visible creative or caption before truncation.",
         "Fictional ClearPath Social Copy Standard §2",
         channel=Channel.PAID_SOCIAL,
+    ),
+)
+
+_POLICY_CORRECTIONS = {
+    "CLM-02": (
+        "Approval and eligibility claims", PolicyKind.INTERNAL,
+        APPROVAL_REQUIREMENT,
+        "Fictional ClearPath Eligibility and Approval Claims Standard",
+    ),
+    "DSC-01": (
+        "Advertised APR range and qualification", PolicyKind.INTERNAL, APR_RANGE_REQUIREMENT,
+        "Fictional ClearPath Rate Advertising Standard",
+    ),
+    "MQ-01": (
+        "Prequalification estimate disclosure", PolicyKind.INTERNAL, PREQUALIFICATION_REQUIREMENT,
+        "Fictional ClearPath Homebuyer Copy Standard §1",
+    ),
+}
+
+_LEGACY_CARD = replace(PRODUCTS[1], claims={
+    **PRODUCTS[1].claims,
+    "no-annual-fee": {"text": "$0 annual fee.", "condition": "Describe the annual fee only."},
+})
+
+POLICIES = (
+    *(
+        PolicyPublication(
+            policy.code, *_POLICY_CORRECTIONS[policy.code],
+            category=policy.category, channel=policy.channel,
+            organization_kind=policy.organization_kind,
+        ) if policy.code in _POLICY_CORRECTIONS else policy
+        for policy in LEGACY_POLICIES
+    ),
+    PolicyPublication(
+        LOAN_ADVERTISING, "Closed-end loan advertising · 12 CFR 1026.24(a)–(e)",
+        PolicyKind.REGULATORY, LOAN_REQUIREMENT,
+        "https://www.govinfo.gov/content/pkg/CFR-2026-title12-vol9/xhtml/"
+        "CFR-2026-title12-vol9-sec1026-24.html",
+        category=Category.PERSONAL_LOAN,
+    ),
+    PolicyPublication(
+        CARD_ADVERTISING, "Credit card advertising · 12 CFR 1026.16(a)–(c), (g)",
+        PolicyKind.REGULATORY, CARD_REQUIREMENT,
+        "https://www.govinfo.gov/content/pkg/CFR-2026-title12-vol9/xhtml/"
+        "CFR-2026-title12-vol9-sec1026-16.html",
+        category=Category.CREDIT_CARD,
+    ),
+    PolicyPublication(
+        MORTGAGE_ADVERTISING, "Mortgage advertising representations · 12 CFR 1014.3",
+        PolicyKind.REGULATORY, MORTGAGE_REQUIREMENT,
+        "https://www.govinfo.gov/content/pkg/CFR-2026-title12-vol8/xhtml/"
+        "CFR-2026-title12-vol8-sec1014-3.html",
+        category=Category.MORTGAGE_PREQUALIFICATION,
     ),
 )
 
@@ -276,22 +347,57 @@ def seed_reference_data(session: Session) -> SeedResult:
     if not admin.active:
         raise StateConflict("The seed policy administrator is disabled.")
     actor = Principal(admin.id, admin.email, admin.display_name, admin.role, admin.organization_id)
-    product_codes = {product.code for product, _ in current_products(session)}
-    policy_codes = {policy.code for policy, _ in current_policies(session)}
+    published_products = {product.code: revision for product, revision in current_products(session)}
+    published_policies = {policy.code: revision for policy, revision in current_policies(session)}
+    legacy = {
+        policy.code: policy for policy in LEGACY_POLICIES if policy.code in _POLICY_CORRECTIONS
+    }
     products_created = 0
     policies_created = 0
     for product in PRODUCTS:
-        if product.code not in product_codes:
+        published_product = published_products.get(product.code)
+        if published_product is None or matches_legacy_product(published_product, product):
             publish_product(session, actor, product)
             products_created += 1
     for policy in POLICIES:
-        if policy.code not in policy_codes:
+        published = published_policies.get(policy.code)
+        previous = legacy.get(policy.code)
+        if published is None or (previous is not None and matches_seed_policy(published, previous)):
             publish_policy(session, actor, policy)
             policies_created += 1
     return SeedResult(products_created, policies_created)
 
 
+def matches_legacy_product(revision: ProductRevision, product: ProductPublication) -> bool:
+    prior_edition = _LEGACY_CARD if product.code == _LEGACY_CARD.code else product
+    first_edition = replace(prior_edition, claims={
+        key: claim for key, claim in prior_edition.claims.items()
+        if claim.get("status") != "restricted"
+    })
+    return matches_seed_product(revision, first_edition) or (
+        prior_edition is _LEGACY_CARD and matches_seed_product(revision, prior_edition)
+    )
+
+
+def matches_seed_product(revision: ProductRevision, product: ProductPublication) -> bool:
+    return (revision.name, revision.terms, revision.claims, revision.disclosures) == (
+        product.name, product.terms, product.claims, product.disclosures,
+    )
+
+
+def matches_seed_policy(revision: PolicyRevision, policy: PolicyPublication) -> bool:
+    return (
+        revision.title, revision.kind, revision.requirement, revision.source,
+        revision.category, revision.channel, revision.organization_kind, revision.active,
+    ) == (
+        policy.title, policy.kind, policy.requirement, policy.source, policy.category,
+        policy.channel, policy.organization_kind, policy.active,
+    )
+
+
 def main() -> None:
+    from app.demo import seed_demo_submissions
+
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     seed_command = commands.add_parser("seed", help="Insert fictional catalog and accounts.")
@@ -311,7 +417,7 @@ def main() -> None:
                 f"{result.policy_revisions} policy revisions."
             )
             if args.demo:
-                print(f"Created {demos} example submissions.")
+                print(f"Seeded or refreshed {demos} example submissions.")
         else:
             with factory.begin() as session:
                 token = rotate_token(session, args.email)

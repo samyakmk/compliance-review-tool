@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import type { Evidence, Execution, PolicySnapshot, ProductSnapshot } from '../../api'
 import { catalogPath, claimStatus, formatTerm } from '../policies/catalog'
+import { PolicySource } from '../policies/PolicySource'
+import { submissionStatusStyles } from '../ReviewStatus'
 import { EvidenceList, type LocateEvidence } from './EvidenceList'
 import { fieldName } from './reviewDetails'
 
@@ -12,6 +14,14 @@ const coverageLabels = {
   not_triggered: 'Not triggered',
   uncertain: 'Needs verification',
   unverified: 'Unverified',
+}
+
+const coverageStyles: Record<keyof typeof coverageLabels, string> = {
+  satisfied: 'bg-brand-50 text-brand-800',
+  issue: 'bg-rose-50 text-rose-800',
+  not_triggered: 'bg-slate-100 text-muted',
+  uncertain: submissionStatusStyles['Needs verification'],
+  unverified: 'bg-amber-50 text-amber-900',
 }
 
 type Coverage = { status: keyof typeof coverageLabels; explanation: string; evidence: Evidence[] }
@@ -37,7 +47,9 @@ function readCoverage(value: unknown): Map<string, Coverage> {
   return entries
 }
 
-export function ReviewRequirements({ execution, onLocate }: { execution: Execution; onLocate: LocateEvidence }) {
+export function ReviewRequirements({ execution, onLocate, onInspect }: {
+  execution: Execution; onLocate: LocateEvidence; onInspect: (target: string) => void
+}) {
   const { product, run } = execution
   const context = execution.steps.find(({ position }) => position === 5)?.result
   const policyCoverage = readCoverage(context?.policies)
@@ -57,30 +69,28 @@ export function ReviewRequirements({ execution, onLocate }: { execution: Executi
       <section aria-labelledby="captured-policies" className="space-y-2">
         <h4 id="captured-policies" className="text-sm font-extrabold">Applicable policies <span className="ml-1 text-xs text-muted">{policies.length}</span></h4>
         {policies.map(([code, policy]) => <PolicyReference key={code} code={code} policy={policy}
-          coverage={policyCoverage.get(code)} onLocate={onLocate} />)}
+          coverage={policyCoverage.get(code)} onLocate={onLocate} onInspect={() => onInspect(`policy:${code}`)} />)}
         {!policies.length && <p className="text-sm text-muted">No policies were captured for this attempt.</p>}
       </section>
       {productGroups.filter(({ keys }) => keys.length).map(({ type, title, keys }) => (
         <section key={type} aria-labelledby={`approved-${type}`} className="space-y-2">
           <h4 id={`approved-${type}`} className="text-sm font-extrabold">{title}</h4>
           {keys.sort().map((key) => <ProductReference key={key} reference={`${type}:${key}`} product={product}
-            coverage={type === 'disclosure' ? disclosureCoverage.get(key) : undefined} onLocate={onLocate} />)}
+            coverage={type === 'disclosure' ? disclosureCoverage.get(key) : undefined} onLocate={onLocate}
+            onInspect={type === 'disclosure' ? () => onInspect(`disclosure:${key}`) : undefined} />)}
         </section>
       ))}
     </div>
   )
 }
 
-type AssessmentProps = { coverage?: Coverage; onLocate?: LocateEvidence }
+type AssessmentProps = { coverage?: Coverage; onLocate?: LocateEvidence; onInspect?: () => void }
 
 function RequirementLabel({ label, coverage }: { label: ReactNode; coverage?: Coverage }) {
-  const tone = coverage?.status === 'issue' ? 'bg-rose-50 text-rose-800'
-    : coverage?.status === 'uncertain' || coverage?.status === 'unverified' ? 'bg-amber-50 text-amber-900'
-    : coverage?.status === 'satisfied' ? 'bg-brand-50 text-brand-800' : 'bg-slate-100 text-muted'
   return (
     <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-1.5">
       <span className="min-w-0 break-words">{label}</span>
-      {coverage && <span className={`pill ${tone}`}>{coverageLabels[coverage.status]}</span>}
+      {coverage && <span className={`pill ${coverageStyles[coverage.status]}`}>{coverageLabels[coverage.status]}</span>}
     </span>
   )
 }
@@ -96,7 +106,7 @@ function RequirementAssessment({ coverage, onLocate }: AssessmentProps) {
   )
 }
 
-export function PolicyReference({ code, policy, coverage, onLocate }: { code: string; policy?: PolicySnapshot } & AssessmentProps) {
+export function PolicyReference({ code, policy, coverage, onLocate, onInspect }: { code: string; policy?: PolicySnapshot } & AssessmentProps) {
   return (
     <details className="review-disclosure rounded-md border border-line">
       <summary><RequirementLabel coverage={coverage} label={<><span className="text-brand-800">{code}</span>{policy && ` · ${policy.title} · Revision ${policy.revision}`}</>} /></summary>
@@ -104,16 +114,18 @@ export function PolicyReference({ code, policy, coverage, onLocate }: { code: st
         {policy ? <>
           <p className="text-xs font-bold text-muted">{fieldName(policy.kind)} policy · Revision {policy.revision}</p>
           <p className="mt-1">{policy.requirement}</p>
-          <p className="mt-2 text-xs text-muted">{policy.source}</p>
+          <p className="mt-2 text-xs text-muted"><PolicySource source={policy.source} /></p>
           {policy.revision_id && <LibraryRevisionLink path={catalogPath('policies', policy.revision_id, undefined, true)} revision={policy.revision} />}
         </> : <p className="text-muted">Policy details are unavailable for this attempt.</p>}
         <RequirementAssessment coverage={coverage} onLocate={onLocate} />
+        {onInspect && <button type="button" className="mt-3 text-left font-bold text-brand-800 underline underline-offset-2"
+          onClick={onInspect}>Inspect or correct this assessment</button>}
       </div>
     </details>
   )
 }
 
-export function ProductReference({ reference, product, coverage, onLocate }: { reference: string; product: ProductSnapshot } & AssessmentProps) {
+export function ProductReference({ reference, product, coverage, onLocate, onInspect }: { reference: string; product: ProductSnapshot } & AssessmentProps) {
   const [type, key] = reference.split(':', 2)
   const term = type === 'term' && key ? product.terms[key] : undefined
   const copies = type === 'claim' ? product.claims : type === 'disclosure' ? product.disclosures : undefined
@@ -134,6 +146,8 @@ export function ProductReference({ reference, product, coverage, onLocate }: { r
         ) : <p className="mt-1 text-muted">This reference is unavailable in the captured revision.</p>}
         {product.id && <LibraryRevisionLink path={catalogPath('products', product.id, reference, true)} revision={product.revision} />}
         <RequirementAssessment coverage={coverage} onLocate={onLocate} />
+        {onInspect && <button type="button" className="mt-3 text-left font-bold text-brand-800 underline underline-offset-2"
+          onClick={onInspect}>Inspect or correct this assessment</button>}
       </div>
     </details>
   )

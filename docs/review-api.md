@@ -24,12 +24,14 @@ Use an account-scoped `Authorization: Bearer <token>` header. Local operators is
 | `GET /api/submissions/{submission_id}/audit` | Reviewers get all version-scoped audit events for a submission, oldest first, including actor, timestamp, action, version, run and details. Worker actions have a null actor. |
 | `POST /api/versions/{version_id}/decisions` | Reviewer records an `approved`, `changes_requested`, or `escalated` outcome on the submission's latest version. Returns `201`. |
 | `POST /api/versions/{version_id}/findings/{finding_id}/overrides` | Reviewer dismisses or reinstates a finding on its original run and version. Returns `201`. |
+| `POST /api/versions/{version_id}/reviews/{run_id}/assessments` | Reviewer records a judgment on an item from the finished attempt. Returns `201`. |
 | `POST /api/submissions` | Submitter uploads the first version and queues its first run. Returns `202`. |
 | `POST /api/submissions/{submission_id}/versions` | Submitter in the owning organization uploads a new immutable version and queues its first run. Returns `202`. |
-| `GET /api/versions/{version_id}/asset` | Owning submitter organization and reviewers can download the original bytes as an attachment. |
+| `GET /api/versions/{version_id}/asset` | Owning submitter organization and reviewers can download the first uploaded file. Returns `404` for a link-only version. |
+| `GET /api/versions/{version_id}/assets/{asset_id}` | The same accounts can download a specific file listed in the version's `files` array. |
 | `GET /api/versions/{version_id}/reviews` | Owning submitter organization and reviewers get run states, newest attempt first. Error text is restricted to reviewers. |
 | `GET /api/versions/{version_id}/reviews/{run_id}/progress` | Owning submitter organization and reviewers get the run state, `total_steps`, and ordered stage states. Stages appear when they start. Error text is restricted to reviewers. |
-| `GET /api/versions/{version_id}/reviews/{run_id}` | Reviewers get the run, captured product and policies, ordered stages, findings, and finding overrides. |
+| `GET /api/versions/{version_id}/reviews/{run_id}` | Reviewers get the original run and evidence, review items and related checks, human assessments, and open approval checks. |
 | `POST /api/versions/{version_id}/reviews` | Reviewer queues a fresh attempt against the current catalog. Takes no body. Returns `202`. |
 
 ## Throughput
@@ -47,11 +49,12 @@ Timing fields are medians in seconds, or `null` when the sample is empty. Succes
 
 ## Upload and replay
 
-Send uploads as `multipart/form-data`.
+Send submissions and revisions as `multipart/form-data`. Each version takes between one and ten assets total, including any mix of files and links. Version details return `files` in upload order and a `google_drive_links` array. The first uploaded file still populates the original top-level file metadata fields.
 
 | Field | Contract |
 | --- | --- |
-| `file` | One nonempty asset up to 5 MiB with a filename and media type. Supported types are `text/plain` (UTF-8), `application/pdf`, `image/png`, and `image/jpeg`. |
+| `file` | Repeat for each uploaded file. Each file must be nonempty and at most 5 MiB. Supported types are `text/plain` (UTF-8), `application/pdf`, `image/png`, and `image/jpeg`. |
+| `google_drive_url` | Repeat for each HTTPS sharing link from Google Drive or a supported Google editor. Each link is limited to 2,048 characters. Reviewers open the links with their existing Google permissions. |
 | `title` | Campaign title, up to 200 characters. |
 | `channel` | `email`, `paid_social`, `landing_page`, `print`, or `other`. |
 | `audience` | Optional string up to 200 characters. Defaults to an empty string. |
@@ -60,16 +63,22 @@ Send uploads as `multipart/form-data`.
 | `due_on` | Optional ISO date on initial submission. |
 | `base_version_id` | Optional UUID on revision. Set to the version the submitter is revising. The server returns `409` if another version has since been added. The browser always supplies it. |
 
-Both upload endpoints and the rerun endpoint require an `Idempotency-Key` header of 1 to 128 letters, digits, dots, underscores, or hyphens. Generate a fresh key for each intended mutation. Retry a lost or interrupted response with the same key and the same arguments and file. Concurrent requests with the same key and payload return the same submission, version, and run IDs. The receipt is scoped to the account and is committed with the mutation. Reuse with a different payload or endpoint returns `409`. A new key can create a separate submission with identical content.
+Both upload endpoints and the rerun endpoint require an `Idempotency-Key` header of 1 to 128 letters, digits, dots, underscores, or hyphens. Generate a fresh key for each intended mutation. Retry a lost or interrupted response with the same key and the same arguments, files and links. Concurrent requests with the same key and payload return the same submission, version, and run IDs. The receipt is scoped to the account and is committed with the mutation. Reuse with a different payload or endpoint returns `409`. A new key can create a separate submission with identical content.
 
 The `202` body includes `submission_id`, `version_id`, `run_id`, `run_status`, and `progress_url`. The `Location` header matches `progress_url`. A fresh response reports `queued`. Replays report the original run's current status. Other responses include `401` for missing or invalid credentials, `403` for an unavailable role, `404` for an inaccessible or missing record, `409` for an open run or a reused key with different inputs, `413` for an oversized upload, `415` for an unsupported request or asset media type, and `422` for validation errors.
+
+Automated checks use uploaded files and supporting text. A link-only version captures the current catalog and records `manual_review_required` in the reviewer’s run history. Versions with Google Drive links or multiple uploaded files require a cleared overall assessment before approval.
 
 ## Human decisions and findings
 
 - Send `reviewer_id` and `expected_reviewer_id` to set ownership. Use `null` as the expectation for an unassigned submission. The server rejects a stale assignment with `409`. A replay to the already assigned reviewer returns the current detail. Each assignment change records the actor, assignee, and latest asset version in the audit trail.
 - A decision body includes `outcome`, a nonblank `reason` of at most 4,000 characters, and an optional same-version `run_id`. Include `expected_decision_id` with the current `decision_id` from the submission detail, or `null` for the first decision. A stale expected decision or superseded version returns `409`. The decision rationale appears in status and version history for the submitting organization. Use it to specify actionable changes when requesting a revision.
+- Approval uses the latest terminal attempt and the current product and applicable policy revisions. Stale snapshots and running attempts return `409`. Send the execution's `review_state_id` as `expected_review_state_id` to bind approval to the assessments the reviewer saw. Submission summaries retain the recorded `outcome` and report `catalog_stale` and `approval_needs_review` for current triage.
+- An assessment names a `target` returned in `items`, a `judgment` (`cleared`, `issue`, `uncertain`, or `use_automation`), a `reason`, and an `expected_assessment_id` or `null`. It can include corrected details, independently verified evidence, and a severity for findings. `manual:<uuid>` adds a missed check. A cleared overall assessment records a complete manual review of the current attempt. Subsequent adjustments require the reviewer to revisit that overall assessment as appropriate.
+- Escalation can include `handoff_reviewer_id` and `expected_reviewer_id` to reassign the submission in the same transaction. Decisions can also include both `review_mode` (`assisted` or `manual`) and integer `handling_seconds` from 1 to 14,400.
 - An override body includes `disposition` (`dismissed` or `reinstated`), a nonblank `reason` of at most 4,000 characters, and `expected_override_id` with the current override ID or `null` for the first override. Dismiss an active finding and reinstate a dismissed finding. A stale override ID or invalid disposition transition returns `409`.
-- Overrides require `Idempotency-Key`. Decision clients should supply it too. Earlier decision clients that omit the header receive a payload-scoped replay receipt. Receipt lookup precedes transition checks, so a successful retry returns the original decision or override even after a later change. Reusing an explicit key for different input or another endpoint returns `409`.
+- Dismissing a finding tied to a captured regulatory requirement returns `409`. Resolve the issue on the creative and rerun checks.
+- Overrides and assessments require `Idempotency-Key`. Decision clients should supply it too. Earlier decision clients that omit the header receive a payload-scoped replay receipt. Receipt lookup precedes transition checks, so a successful retry returns the original record after a later change. Reusing a key for different input or another endpoint returns `409`.
 - Reviewers can amend a decision on the latest version. Earlier decisions remain in the audit trail even after an amendment. Each revision starts with no decision and receives a separate review. Reruns create distinct attempts on the same version and its human decision continues to apply.
 
 ## Reading an execution

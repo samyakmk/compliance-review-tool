@@ -53,6 +53,9 @@ async def test_production_app_serves_ui_and_disables_demo(
         assert (await client.get("/.env")).status_code == 404
 
         assert (await client.get("/api/auth/demo-profiles")).status_code == 404
+        assert (await client.post(
+            "/api/demo/reset", json={"confirmed": True}, headers={"Origin": "http://localhost"},
+        )).status_code == 404
         demo_headers = {"X-ClearPath-Demo-Profile": "submitter"}
         assert (await client.get("/api/auth/me", headers=demo_headers)).status_code == 401
         response = await client.post("/api/demo/drafts/campaign", json={}, headers=demo_headers)

@@ -1,6 +1,6 @@
 import { Download, ExternalLink, FileText, LocateFixed, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type Ref } from 'react'
-import { getAsset, type Credential, type Evidence, type SubmissionDetail } from '../../api'
+import { getAsset, type Credential, type Evidence, type SubmissionDetail, type UploadedAsset } from '../../api'
 import { RequestError } from '../RequestError'
 import { formatSize } from '../ReviewStatus'
 import { useSession } from '../Session'
@@ -15,7 +15,7 @@ const mediaLabels: Record<string, string> = {
 
 type Preview = { download: string; lines?: string[]; visual?: string; fullText?: string }
 
-export function AssetPreview({ submission, evidence, onClear, onReturn, previewRef, transcript, heading = 'Original asset' }: {
+export function AssetPreview({ submission, evidence, onClear, onReturn, previewRef, transcript, heading }: {
   submission: SubmissionDetail
   evidence?: Evidence
   onClear?: () => void
@@ -24,9 +24,61 @@ export function AssetPreview({ submission, evidence, onClear, onReturn, previewR
   transcript?: Evidence[]
   heading?: string
 }) {
+  const [fileIndex, setFileIndex] = useState(0)
+  const { files, google_drive_links: links, version_id: versionId } = submission
+  const index = evidence ? evidenceFile(evidence) : fileIndex
+  const file = files[index] ?? files[0]
+
+  return <section ref={previewRef} tabIndex={previewRef ? -1 : undefined} className="scroll-mt-5 space-y-3" aria-label="Submitted assets">
+    {files.length > 1 && <label className="field-label panel p-3">
+      Uploaded files
+      <select className="field" value={index} onChange={(event) => {
+        setFileIndex(Number(event.target.value))
+        onClear?.()
+      }}>
+        {files.map((item, position) => <option key={item.id} value={position}>{position + 1}. {item.filename}</option>)}
+      </select>
+    </label>}
+    {file && <FilePreview key={file.id} file={file} versionId={versionId} heading={heading ?? 'Original asset'}
+      evidence={evidence} onClear={onClear} onReturn={onReturn}
+      transcript={transcript?.filter((block) => evidenceFile(block) === index && !block.locator.startsWith('supporting material, '))} />}
+    {links.length > 0 && <section className="panel overflow-hidden" aria-label="Google Drive links">
+      <header className="panel-header border-b border-line">
+        <span className="panel-icon"><ExternalLink size={17} aria-hidden="true" /></span>
+        <div>
+          <h2 className="panel-title">{file || !heading ? 'Google Drive links' : heading}</h2>
+          <p className="mt-0.5 text-xs text-muted">Open in Google for manual review.</p>
+        </div>
+      </header>
+      <ul className="divide-y divide-line">
+        {links.map((url, position) => <li key={position}>
+          <a className="flex items-center gap-2 px-4 py-3 text-sm font-bold text-brand-800 hover:bg-brand-50"
+            href={url} target="_blank" rel="noopener noreferrer">
+            <ExternalLink size={14} className="shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-all">{url}</span>
+          </a>
+        </li>)}
+      </ul>
+    </section>}
+  </section>
+}
+
+function evidenceFile(evidence: Evidence) {
+  return Number(/^File (\d+) · /.exec(evidence.locator)?.[1] ?? 1) - 1
+}
+
+function FilePreview({ file, versionId, evidence, onClear, onReturn, transcript, heading }: {
+  file: UploadedAsset
+  versionId: string
+  evidence?: Evidence
+  onClear?: () => void
+  onReturn?: () => void
+  transcript?: Evidence[]
+  heading: string
+}) {
   const { credential } = useSession()
   const headingId = useId()
-  const { version_id: versionId, media_type: mediaType, filename } = submission
+  const { id: assetId, media_type: mediaType, filename, size_bytes: size } = file
   const [generation, setGeneration] = useState(0)
   const [asset, setAsset] = useState<Preview>()
   const [error, setError] = useState<unknown>()
@@ -48,7 +100,7 @@ export function AssetPreview({ submission, evidence, onClear, onReturn, previewR
     }
     async function load(credential: Credential) {
       try {
-        const blob = await getAsset(credential, versionId, controller.signal)
+        const blob = await getAsset(credential, versionId, controller.signal, assetId)
         const plain = mediaType === 'text/plain'
         const lines = plain && blob.size <= 150_000 ? textLines(await blob.text()) : undefined
         const showLines = lines && lines.length <= 1500
@@ -71,7 +123,7 @@ export function AssetPreview({ submission, evidence, onClear, onReturn, previewR
       controller.abort()
       urls.forEach((url) => URL.revokeObjectURL(url))
     }
-  }, [credential, versionId, mediaType, image, pdf, generation])
+  }, [credential, versionId, assetId, mediaType, image, pdf, generation])
 
   const line = asset?.lines && evidence ? evidenceLine(asset.lines, evidence) : undefined
   const page = pdf && evidence ? evidencePage(evidence) : undefined
@@ -87,7 +139,7 @@ export function AssetPreview({ submission, evidence, onClear, onReturn, previewR
   }, [evidence, line])
 
   return (
-    <section ref={previewRef} tabIndex={-1} className="panel scroll-mt-5 overflow-hidden" aria-labelledby={headingId}>
+    <section className="panel overflow-hidden" aria-labelledby={headingId}>
       <header className="panel-header flex-wrap border-b border-line">
         <span className="panel-icon"><FileText size={19} aria-hidden="true" /></span>
         <div className="min-w-0 flex-1">
@@ -99,7 +151,7 @@ export function AssetPreview({ submission, evidence, onClear, onReturn, previewR
         </a>}
       </header>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-slate-50/70 px-4 py-2.5 text-xs font-bold text-muted">
-        <span>{mediaLabels[mediaType] ?? 'File'} · {formatSize(submission.size_bytes)}</span>
+        <span>{mediaLabels[mediaType] ?? 'File'} · {formatSize(size)}</span>
         {(pdfUrl || asset?.fullText) && <a href={pdfUrl ?? asset?.fullText} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-brand-800 hover:underline">
           {pdf ? 'Open PDF in new tab' : 'Open text in new tab'} <ExternalLink size={13} aria-hidden="true" />
         </a>}

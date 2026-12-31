@@ -17,6 +17,7 @@ function actionLabel({ action, details }: AuditEntry) {
     case 'review_finished': return details.status === 'failed' ? 'Automated review failed' : 'Automated review completed'
     case 'decision_recorded': return outcomeNames[details.outcome as Outcome] ?? 'Decision recorded'
     case 'finding_overridden': return details.disposition === 'dismissed' ? 'Finding dismissed' : 'Finding reinstated'
+    case 'review_adjusted': return 'Reviewer assessment recorded'
     default: return fieldName(action)
   }
 }
@@ -47,6 +48,8 @@ export function SubmissionAudit({ submissionId, revision }: { submissionId: stri
                 </p>
                 {typeof entry.details.finding_title === 'string' &&
                   <p className="mt-1 break-words text-xs font-bold text-muted">{entry.details.finding_title}</p>}
+                {entry.action === 'review_adjusted' && typeof entry.details.title === 'string' &&
+                  <p className="mt-1 break-words text-xs font-bold text-muted">{entry.details.title}</p>}
                 {entry.action === 'reviewer_assigned' && typeof entry.details.reviewer_name === 'string' &&
                   <p className="mt-1 break-words text-sm">Assigned to {entry.details.reviewer_name}</p>}
                 {typeof entry.details.reason === 'string' && (

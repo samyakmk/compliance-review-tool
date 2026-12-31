@@ -8,6 +8,8 @@ export type Channel = 'email' | 'paid_social' | 'landing_page' | 'print' | 'othe
 export type Severity = 'high' | 'medium' | 'low'
 export type Disposition = 'dismissed' | 'reinstated'
 export type Outcome = 'approved' | 'changes_requested' | 'escalated'
+export type ReviewMode = 'assisted' | 'manual'
+export type ReviewJudgment = 'cleared' | 'issue' | 'uncertain' | 'use_automation'
 
 export type Account = {
   id: string
@@ -50,6 +52,10 @@ export type Submission = {
   total_steps: number
   finding_count: number
   severity: Severity | null
+  catalog_stale?: boolean
+  approval_needs_review?: boolean
+  needs_verification?: boolean
+  google_drive_only?: boolean
 }
 
 export type Throughput = {
@@ -72,6 +78,10 @@ export type Throughput = {
   median_approval_seconds: number | null
   median_automation_seconds: number | null
   median_demo_capture_seconds: number | null
+  assisted_samples: number
+  manual_samples: number
+  median_assisted_handling_seconds: number | null
+  median_manual_handling_seconds: number | null
 }
 
 export type ReviewMetrics = {
@@ -80,15 +90,26 @@ export type ReviewMetrics = {
   manual_minutes_per_version: number
 }
 
-export type SubmissionDetail = Submission & {
-  audience: string
-  campaign_context: Record<string, unknown>
+export type UploadedAsset = {
+  id: string
   filename: string
   media_type: string
   size_bytes: number
-  asset_sha256: string
+  sha256: string
+}
+
+export type SubmissionDetail = Submission & {
+  audience: string
+  campaign_context: Record<string, unknown>
+  files: UploadedAsset[]
+  google_drive_links: string[]
+  filename: string | null
+  media_type: string | null
+  size_bytes: number | null
+  asset_sha256: string | null
   decision_id: string | null
   decision_reason: string | null
+  decision_run_id?: string | null
   decided_at: string | null
 }
 
@@ -166,6 +187,8 @@ type ReviewSummary = {
   prioritized_finding_ids?: string[]
   reviewer_notes?: string[]
   unresolved_requirements?: string[]
+  regulatory_blockers?: string[]
+  internal_conflicts?: string[]
   unreadable_pages?: number[]
 }
 
@@ -190,6 +213,7 @@ export type Finding = {
 
 export type Execution = {
   run: Run & {
+    version_id: string
     engine_version: string
     product_revision_id: string
     summary: ReviewSummary | null
@@ -199,8 +223,35 @@ export type Execution = {
   steps: ExecutionStep[]
   findings: Finding[]
   overrides: FindingOverride[]
+  assessments: Assessment[]
+  review_state_id: string | null
+  items: ReviewItem[]
+  approval_issues: { target: string; title: string }[]
+  dismissed_finding_ids: string[]
 }
 
+export type Assessment = {
+  id: string
+  reviewer_id: string
+  created_at: string
+  target: string
+  judgment: ReviewJudgment
+  reason: string
+  correction: string
+  evidence: string
+  finding_severity: Severity | null
+}
+
+export type ReviewItem = {
+  target: string
+  title: string
+  status: string
+  explanation: string
+  stage: number | null
+  evidence: Evidence[]
+  related: string[]
+  correction: string
+}
 export type FindingOverride = {
   id: string
   finding_id: string
@@ -251,8 +302,8 @@ export async function api<T>(credential: Credential | null, path: string, init?:
   return (await request(credential, path, init)).json()
 }
 
-export async function getAsset(credential: Credential, versionId: string, signal: AbortSignal) {
-  return (await request(credential, `/api/versions/${versionId}/asset`, { signal })).blob()
+export async function getAsset(credential: Credential, versionId: string, signal: AbortSignal, assetId: string) {
+  return (await request(credential, `/api/versions/${versionId}/assets/${assetId}`, { signal })).blob()
 }
 
 export function errorMessage(error: unknown) {

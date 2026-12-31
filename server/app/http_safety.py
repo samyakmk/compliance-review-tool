@@ -15,9 +15,10 @@ RESPONSE_EVENT = "HTTP response (endpoint=%s, status=%d)."
 
 # Validation locations can contain keys supplied by the caller, including nested map keys.
 PUBLIC_FIELDS = frozenset({
-    "audience", "base_version_id", "category", "channel", "claims", "code", "context",
+    "asset_id", "audience", "base_version_id", "category", "channel", "claims", "code", "context",
     "disclosures", "disposition", "due_on", "expected_decision_id", "expected_override_id",
-    "expected_reviewer_id", "expected_revision", "file", "finding_id", "idempotency-key", "kind",
+    "expected_reviewer_id", "expected_revision", "file", "finding_id", "google_drive_url",
+    "idempotency-key", "kind",
     "name", "organization_kind", "outcome", "product_id", "reason", "requirement",
     "reviewer_id", "revision_id", "run_id", "scenario", "source", "submission_id",
     "terms", "title", "version_id",

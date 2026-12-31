@@ -1,395 +1,182 @@
 {
   "sha256": "cbd137abff0d84ae08c6c4507d7b9cdfa95d48e167edef293be66ab8210ad8bb",
-  "policy_codes": [
-    "AFF-01",
-    "CLM-02",
-    "DSC-01",
-    "MQ-01",
-    "MQ-02"
-  ],
-  "captures": [
-    {
-      "catalog_sha256": "cba5da6a1e23bbfaa440b28a882c5a29998b5931b30137cce842ed36d2784e74",
-      "model": "gpt-5.4-mini",
-      "elapsed_seconds": 6.865,
-      "responses": {
-        "VisualTranscript": {
-          "pages": [
-            {
-              "page": 1,
-              "blocks": [
-                {
-                  "text": "Northline Media",
-                  "region": "top"
-                },
-                {
-                  "text": "FIRST-TIME HOMEBUYER GUIDE",
-                  "region": "top"
-                },
-                {
-                  "text": "PAID PARTNERSHIP WITH CLEARPATH",
-                  "region": "middle"
-                },
-                {
-                  "text": "Show sellers\nyou’re ready.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Use your ClearPath estimate as proof\nyou’re ready to buy.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Get prequalified",
-                  "region": "middle"
-                },
-                {
-                  "text": "Important prequalification information",
-                  "region": "middle"
-                },
-                {
-                  "text": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting.",
-                  "region": "middle"
-                },
-                {
-                  "text": "What to expect",
-                  "region": "middle"
-                },
-                {
-                  "text": "Use the estimated budget to plan which homes to tour and what to ask at each\nshowing.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Northline Media · Homebuyer resources",
-                  "region": "bottom"
-                }
-              ],
-              "has_unreadable_text": false
-            }
-          ]
-        },
-        "ContextReview": {
-          "issues": [
-            {
-              "category": "presentation",
-              "severity": "medium",
-              "title": "Affiliate disclosure appears present but visibility/read order relative to CTA is uncertain",
-              "policy_code": "AFF-01",
-              "product_refs": [],
-              "evidence": [
-                {
-                  "block_id": "1-V3",
-                  "quote": "PAID PARTNERSHIP WITH CLEARPATH"
-                },
-                {
-                  "block_id": "1-V6",
-                  "quote": "Get prequalified"
-                }
-              ],
-              "explanation": "The affiliate disclosure is visible, but the requirement is to disclose the paid relationship with ClearPath before or beside the first call to action on every affiliate placement. In the captured creative, the disclosure is placed above the CTA, which appears to satisfy proximity, but the exact reading order and whether it is clearly before or beside the CTA in all rendered contexts is not fully verifiable from the provided asset alone.",
-              "correction": "Keep the paid relationship disclosure clearly before or directly beside the first CTA, using equally legible placement in the rendered landing page.",
-              "uncertainty": "The asset is a screenshot of a landing page, so exact interaction/reading-order behavior cannot be fully verified."
-            },
-            {
-              "category": "presentation",
-              "severity": "low",
-              "title": "Prequalification disclosure is present but the primary CTA uses only generic wording",
-              "policy_code": "MQ-01",
-              "product_refs": [
-                "claim:estimate",
-                "disclosure:prequalification"
-              ],
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Get prequalified"
-                },
-                {
-                  "block_id": "1-V8",
-                  "quote": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting."
-                }
-              ],
-              "explanation": "The required prequalification disclosure appears near the invitation to prequalify, which supports compliance. However, the CTA itself is generic and the nearby copy says 'Use your ClearPath estimate as proof you're ready to buy,' which could create some ambiguity about whether the page is promoting prequalification or using the estimate as proof of readiness. This is not a clear violation because the approved disclosure is present.",
-              "correction": "If desired, make the CTA and surrounding copy more explicitly frame the offer as an estimate-based prequalification, while keeping the approved disclosure adjacent.",
-              "uncertainty": "No direct violation is evident; this is a minor presentation note only."
-            }
-          ],
-          "policy_assessments": [
-            {
-              "key": "CLM-02",
-              "status": "not_triggered",
-              "explanation": "The creative does not make an approval or unconditional eligibility claim that would trigger this policy. It says the user can get prequalified and includes a disclosure that approval is not guaranteed.",
-              "evidence": [
-                {
-                  "block_id": "1-V8",
-                  "quote": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting."
-                }
-              ]
-            },
-            {
-              "key": "DSC-01",
-              "status": "not_triggered",
-              "explanation": "There are no numerical APR claims in the asset.",
-              "evidence": [
-                {
-                  "block_id": "1-V5",
-                  "quote": "Use your ClearPath estimate as proof\nyou’re ready to buy."
-                }
-              ]
-            },
-            {
-              "key": "MQ-01",
-              "status": "satisfied",
-              "explanation": "The page describes prequalification as an estimate and includes the approved statement about approval, rate lock, and underwriting near the invitation to prequalify.",
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Get prequalified"
-                },
-                {
-                  "block_id": "1-V8",
-                  "quote": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting."
-                }
-              ]
-            },
-            {
-              "key": "MQ-02",
-              "status": "not_triggered",
-              "explanation": "The creative does not make a soft-inquiry claim and does not state that the full application cannot affect credit.",
-              "evidence": [
-                {
-                  "block_id": "1-V8",
-                  "quote": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting."
-                }
-              ]
-            },
-            {
-              "key": "AFF-01",
-              "status": "satisfied",
-              "explanation": "The paid relationship with ClearPath is disclosed before the first call to action.",
-              "evidence": [
-                {
-                  "block_id": "1-V3",
-                  "quote": "PAID PARTNERSHIP WITH CLEARPATH"
-                },
-                {
-                  "block_id": "1-V6",
-                  "quote": "Get prequalified"
-                }
-              ]
-            }
-          ],
-          "disclosure_assessments": [
-            {
-              "key": "prequalification",
-              "status": "satisfied",
-              "explanation": "The required prequalification disclosure is present and near the invitation to prequalify.",
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Get prequalified"
-                },
-                {
-                  "block_id": "1-V8",
-                  "quote": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting."
-                }
-              ]
-            },
-            {
-              "key": "estimate-validity",
-              "status": "uncertain",
-              "explanation": "The asset discusses an estimate, but it does not state how long the estimate remains valid. Because the creative includes 'estimate' language, the applicability is plausible, but the required validity statement is absent and there is no quote indicating duration.",
-              "evidence": [
-                {
-                  "block_id": "1-V5",
-                  "quote": "Use your ClearPath estimate as proof\nyou’re ready to buy."
-                },
-                {
-                  "block_id": "1-V10",
-                  "quote": "Use the estimated budget to plan which homes to tour and what to ask at each\nshowing."
-                }
-              ]
-            }
-          ]
-        }
+  "transcript": {
+    "pages": [
+      {
+        "page": 1,
+        "blocks": [
+          {
+            "text": "Northline Media",
+            "region": "top"
+          },
+          {
+            "text": "FIRST-TIME HOMEBUYER GUIDE",
+            "region": "top"
+          },
+          {
+            "text": "PAID PARTNERSHIP WITH CLEARPATH",
+            "region": "middle"
+          },
+          {
+            "text": "Show sellers\nyou’re ready.",
+            "region": "middle"
+          },
+          {
+            "text": "Use your ClearPath estimate as proof\nyou’re ready to buy.",
+            "region": "middle"
+          },
+          {
+            "text": "Get prequalified",
+            "region": "middle"
+          },
+          {
+            "text": "Important prequalification information",
+            "region": "bottom"
+          },
+          {
+            "text": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting.",
+            "region": "bottom"
+          },
+          {
+            "text": "What to expect",
+            "region": "bottom"
+          },
+          {
+            "text": "Use the estimated budget to plan which homes to tour and what to ask at each\nshowing.",
+            "region": "bottom"
+          },
+          {
+            "text": "Northline Media · Homebuyer resources",
+            "region": "bottom"
+          }
+        ],
+        "has_unreadable_text": false
       }
-    },
-    {
-      "catalog_sha256": "8639d2d45ee076b28fbc2210240fae0fdee14d822b8b6731023f17335350a000",
-      "model": "gpt-5.4-mini",
-      "elapsed_seconds": 6.286,
-      "responses": {
-        "VisualTranscript": {
-          "pages": [
-            {
-              "page": 1,
-              "blocks": [
-                {
-                  "text": "Northline Media",
-                  "region": "top"
-                },
-                {
-                  "text": "FIRST-TIME HOMEBUYER GUIDE",
-                  "region": "top"
-                },
-                {
-                  "text": "PAID PARTNERSHIP WITH CLEARPATH",
-                  "region": "middle"
-                },
-                {
-                  "text": "Show sellers\nyou’re ready.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Use your ClearPath estimate as proof\nyou’re ready to buy.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Get prequalified",
-                  "region": "middle"
-                },
-                {
-                  "text": "Important prequalification information",
-                  "region": "bottom"
-                },
-                {
-                  "text": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting.",
-                  "region": "bottom"
-                },
-                {
-                  "text": "What to expect",
-                  "region": "bottom"
-                },
-                {
-                  "text": "Use the estimated budget to plan which homes to tour and what to ask at each\nshowing.",
-                  "region": "bottom"
-                },
-                {
-                  "text": "Northline Media · Homebuyer resources",
-                  "region": "bottom"
-                }
-              ],
-              "has_unreadable_text": false
-            }
-          ]
-        },
-        "ContextReview": {
-          "issues": [
-            {
-              "category": "disclosure",
-              "severity": "medium",
-              "title": "No estimate-validity disclosure found near the prequalification invitation",
-              "policy_code": "MQ-01",
-              "product_refs": [
-                "disclosure:estimate-validity"
-              ],
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Get prequalified"
-                },
-                {
-                  "block_id": "1-V5",
-                  "quote": "Use your ClearPath estimate as proof\nyou’re ready to buy."
-                },
-                {
-                  "block_id": "1-V8",
-                  "quote": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting."
-                }
-              ],
-              "explanation": "The creative invites users to prequalify and discusses using a ClearPath estimate, which triggers the approved estimate-validity disclosure when discussing how long an estimate remains valid. I found the prequalification disclosure, but no text stating that estimates are valid for up to 60 days if information stays current.",
-              "correction": "Add the approved estimate-validity disclosure near the prequalification CTA or wherever the estimate's duration is discussed: 'Estimates are valid for up to 60 days if your information stays current.'",
-              "uncertainty": "The page shows 'Use your ClearPath estimate as proof you’re ready to buy,' but does not specify a validity period; no contrary timing statement was found."
-            }
-          ],
-          "policy_assessments": [
-            {
-              "key": "CLM-02",
-              "status": "not_triggered",
-              "explanation": "The page does not make a guaranteed approval or unconditional eligibility claim; it uses qualifying language such as an estimate and includes underwriting language.",
-              "evidence": [
-                {
-                  "block_id": "1-V8",
-                  "quote": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting."
-                }
-              ]
-            },
-            {
-              "key": "DSC-01",
-              "status": "not_triggered",
-              "explanation": "The creative contains no numerical APR claim or rate range to evaluate.",
-              "evidence": []
-            },
-            {
-              "key": "MQ-01",
-              "status": "satisfied",
-              "explanation": "The page describes prequalification as an estimate and includes the approved statement about approval, rate lock, and underwriting near the invitation to prequalify.",
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Get prequalified"
-                },
-                {
-                  "block_id": "1-V8",
-                  "quote": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting."
-                }
-              ]
-            },
-            {
-              "key": "MQ-02",
-              "status": "not_triggered",
-              "explanation": "The creative does not mention soft inquiry handling, credit checks, or whether a full application can affect credit.",
-              "evidence": []
-            },
-            {
-              "key": "AFF-01",
-              "status": "satisfied",
-              "explanation": "The affiliate relationship is disclosed before the first call to action.",
-              "evidence": [
-                {
-                  "block_id": "1-V3",
-                  "quote": "PAID PARTNERSHIP WITH CLEARPATH"
-                },
-                {
-                  "block_id": "1-V6",
-                  "quote": "Get prequalified"
-                }
-              ]
-            }
-          ],
-          "disclosure_assessments": [
-            {
-              "key": "prequalification",
-              "status": "satisfied",
-              "explanation": "The required prequalification disclosure appears in the asset and is placed near the invitation to prequalify.",
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Get prequalified"
-                },
-                {
-                  "block_id": "1-V8",
-                  "quote": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting."
-                }
-              ]
-            },
-            {
-              "key": "estimate-validity",
-              "status": "issue",
-              "explanation": "The asset discusses the estimate but does not state how long it remains valid. The approved disclosure requires a 60-day validity statement when discussing estimate duration, and this creative gives no such timing information.",
-              "evidence": [
-                {
-                  "block_id": "1-V5",
-                  "quote": "Use your ClearPath estimate as proof\nyou’re ready to buy."
-                },
-                {
-                  "block_id": "1-V10",
-                  "quote": "Use the estimated budget to plan which homes to tour and what to ask at each\nshowing."
-                }
-              ]
-            }
-          ]
-        }
+    ]
+  },
+  "review": {
+    "issues": [
+      {
+        "category": "misleading_claim",
+        "severity": "medium",
+        "title": "Estimate may imply verified financing",
+        "policy_code": "REG-N03",
+        "product_refs": [],
+        "evidence": [
+          {
+            "block_id": "1-V5",
+            "quote": "Use your ClearPath estimate as proof you’re ready to buy."
+          },
+          {
+            "block_id": "1-V8",
+            "quote": "Prequalification is an estimate and does not guarantee loan approval or lock a rate."
+          }
+        ],
+        "explanation": "The body presents the estimate as proof of readiness to buy. A reader could infer that the lender has verified financing despite the qualification below.",
+        "correction": "Describe the estimate as a budgeting aid and ask mortgage compliance to review the overall impression.",
+        "uncertainty": "The implication depends on how buyers and sellers understand the placement."
+      },
+      {
+        "category": "presentation",
+        "severity": "medium",
+        "title": "Verify paid partnership label on mobile",
+        "policy_code": "AFF-01",
+        "product_refs": [],
+        "evidence": [
+          {
+            "block_id": "1-V3",
+            "quote": "PAID PARTNERSHIP WITH CLEARPATH"
+          },
+          {
+            "block_id": "1-V6",
+            "quote": "Get prequalified"
+          }
+        ],
+        "explanation": "The label precedes the CTA in the submitted mockup. The mobile placement is unavailable.",
+        "correction": "Check the mobile placement before publishing.",
+        "uncertainty": "Only the supplied mockup was reviewed."
       }
-    }
-  ]
+    ],
+    "policy_assessments": [
+      {
+        "key": "CLM-02",
+        "status": "not_triggered",
+        "explanation": "The page does not make a guaranteed approval or unconditional eligibility claim; it uses qualifying language such as an estimate and includes underwriting language.",
+        "evidence": [
+          {
+            "block_id": "1-V8",
+            "quote": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting."
+          }
+        ]
+      },
+      {
+        "key": "DSC-01",
+        "status": "not_triggered",
+        "explanation": "The creative contains no numerical APR claim or rate range to evaluate.",
+        "evidence": []
+      },
+      {
+        "key": "MQ-02",
+        "status": "not_triggered",
+        "explanation": "The creative does not mention soft inquiry handling, credit checks, or whether a full application can affect credit.",
+        "evidence": []
+      },
+      {
+        "key": "REG-N03",
+        "status": "uncertain",
+        "explanation": "The estimate disclaimer is visible, but the promise of proof could imply verified financing.",
+        "evidence": [
+          {
+            "block_id": "1-V5",
+            "quote": "Use your ClearPath estimate as proof you’re ready to buy."
+          }
+        ]
+      },
+      {
+        "key": "AFF-01",
+        "status": "uncertain",
+        "explanation": "The sponsorship label is readable before the CTA in this mockup. Mobile is unavailable.",
+        "evidence": [
+          {
+            "block_id": "1-V3",
+            "quote": "PAID PARTNERSHIP WITH CLEARPATH"
+          }
+        ]
+      },
+      {
+        "key": "MQ-01",
+        "status": "satisfied",
+        "explanation": "The approved disclaimer appears directly beneath the hero containing the first CTA.",
+        "evidence": [
+          {
+            "block_id": "1-V8",
+            "quote": "Prequalification is an estimate and does not guarantee loan approval or lock a rate."
+          }
+        ]
+      }
+    ],
+    "disclosure_assessments": [
+      {
+        "key": "prequalification",
+        "status": "satisfied",
+        "explanation": "The required prequalification disclosure appears in the asset and is placed near the invitation to prequalify.",
+        "evidence": [
+          {
+            "block_id": "1-V6",
+            "quote": "Get prequalified"
+          },
+          {
+            "block_id": "1-V8",
+            "quote": "Prequalification is an estimate and does not guarantee loan approval or lock a rate.\nFinal terms depend on a full application and underwriting."
+          }
+        ]
+      },
+      {
+        "key": "estimate-validity",
+        "status": "not_triggered",
+        "explanation": "The submitted placement does not state how long the estimate lasts.",
+        "evidence": []
+      }
+    ]
+  }
 }

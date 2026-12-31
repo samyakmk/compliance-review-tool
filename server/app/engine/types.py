@@ -21,10 +21,10 @@ from app.models import (
     Stage,
 )
 
-ENGINE_VERSION = "clearpath-review-v3"
+ENGINE_VERSION = "clearpath-review-v8"
 
 type FindingCategory = Literal["product_terms", "disclosure", "misleading_claim", "presentation"]
-type SourceKind = Literal["text", "pdf_text", "visual"]
+type SourceKind = Literal["text", "pdf_text", "visual", "supporting_text"]
 type Region = Literal["top", "middle", "bottom", "full_page"]
 
 
@@ -76,6 +76,7 @@ class Block:
     locator: str
     source: SourceKind
     page: int | None = None
+    file_number: int | None = None
 
     def evidence(self, start: int = 0, end: int | None = None) -> Evidence:
         evidence = Evidence(quote=self.text[start:end], locator=self.locator)
@@ -104,21 +105,27 @@ class Block:
 @dataclass(frozen=True)
 class Document:
     blocks: list[Block]
-    media: ResponseInputContentParam | None = field(default=None, repr=False)
+    media: ResponseInputContentParam | tuple[ResponseInputContentParam, ...] | None = field(
+        default=None, repr=False,
+    )
     page_count: int = 1
     unreadable_pages: tuple[int, ...] = ()
 
     @property
     def text_blocks(self) -> list[Block]:
-        native_by_page: dict[int | None, list[str]] = {}
+        native_by_page: dict[tuple[int | None, int | None], list[str]] = {}
         for block in self.blocks:
             if block.source == "pdf_text":
-                native_by_page.setdefault(block.page, []).append(" ".join(block.text.split()))
+                native_by_page.setdefault((block.file_number, block.page), []).append(
+                    " ".join(block.text.split()),
+                )
         native_text = {page: " ".join(lines) for page, lines in native_by_page.items()}
         return [
             block for block in self.blocks
             if block.source != "visual"
-            or " ".join(block.text.split()) not in native_text.get(block.page, "")
+            or " ".join(block.text.split()) not in native_text.get(
+                (block.file_number, block.page), "",
+            )
         ]
 
 

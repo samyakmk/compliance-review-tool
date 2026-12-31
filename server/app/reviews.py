@@ -9,8 +9,8 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, defer
 
 from app.auth import MissingRecord, Principal, StateConflict, require_role
-from app.catalog import review_catalog
-from app.data import InvalidInput, audit, get_version, lock_current_version
+from app.catalog import CATALOG_LOCK, ReferenceCatalog, review_catalog
+from app.data import InvalidInput, assign_reviewer, audit, get_version, lock_current_version
 from app.models import (
     Account,
     AuditAction,
@@ -25,6 +25,8 @@ from app.models import (
     Outcome,
     Product,
     ProductRevision,
+    ReviewJudgment,
+    ReviewMode,
     ReviewRun,
     ReviewStep,
     Role,
@@ -34,6 +36,15 @@ from app.models import (
     StepStatus,
     Submission,
     SubmissionVersion,
+)
+from app.review_supervision import (
+    ApprovalIssue,
+    Assessment,
+    ReviewItem,
+    approval_issues,
+    finding_dismissed,
+    review_items,
+    review_state,
 )
 
 
@@ -57,6 +68,11 @@ class ReviewDetails:
     steps: list[ReviewStep]
     findings: list[Finding]
     overrides: list[FindingOverride]
+    assessments: list[Assessment]
+    review_state_id: UUID | None
+    items: list[ReviewItem]
+    approval_issues: list[ApprovalIssue]
+    dismissed_finding_ids: list[UUID]
 
 
 def queue_review(
@@ -65,10 +81,13 @@ def queue_review(
     version_id: UUID,
     *,
     engine_version: str,
+    reference: ReferenceCatalog | None = None,
 ) -> ReviewRun:
     require_role(actor, Role.REVIEWER)
-    return _queue_review(session, actor, version_id, engine_version=engine_version)
-
+    return _queue_review(
+        session, actor, version_id, engine_version=engine_version,
+        reference=reference,
+    )
 
 def queue_initial_review(
     session: Session,
@@ -76,7 +95,7 @@ def queue_initial_review(
     version_id: UUID,
     *,
     engine_version: str,
-    reference_policy_codes: tuple[str, ...] | None = None,
+    reference: ReferenceCatalog | None = None,
 ) -> ReviewRun:
     """Queue the first attempt on a version created by this submitter."""
     require_role(actor, Role.SUBMITTER)
@@ -85,7 +104,7 @@ def queue_initial_review(
         raise MissingRecord("Submission version not found.")
     return _queue_review(
         session, actor, version_id, engine_version=engine_version, initial_only=True,
-        reference_policy_codes=reference_policy_codes,
+        reference=reference,
     )
 
 
@@ -96,7 +115,7 @@ def _queue_review(
     *,
     engine_version: str,
     initial_only: bool = False,
-    reference_policy_codes: tuple[str, ...] | None = None,
+    reference: ReferenceCatalog | None = None,
 ) -> ReviewRun:
     if not engine_version.strip() or len(engine_version) > 100:
         raise ValueError("Provide a review engine version of up to 100 characters.")
@@ -129,7 +148,7 @@ def _queue_review(
     ).one()
     approved_product, policies = review_catalog(
         session, product, version.channel, organization.kind,
-        reference_policy_codes=reference_policy_codes,
+        reference=reference,
     )
     return _add_run(session, ReviewRun(
         version_id=version.id,
@@ -237,7 +256,59 @@ def read_review(
             .order_by(FindingOverride.created_at, FindingOverride.id)
         )
     )
-    return ReviewDetails(run, product, steps, findings, overrides)
+    state = review_state(session, run)
+    dispositions = {item.finding_id: item for item in overrides}
+    assessments = state.latest
+    return ReviewDetails(
+        run, product, steps, findings, overrides, state.assessments, state.revision,
+        review_items(run, product, steps, findings, state),
+        approval_issues(run, steps, findings, overrides, state),
+        [item.id for item in findings if finding_dismissed(item, dispositions, assessments)],
+    )
+
+
+def record_assessment(
+    session: Session, actor: Principal, version_id: UUID, run_id: UUID, target: str,
+    judgment: ReviewJudgment, reason: str, correction: str, evidence: str,
+    expected_assessment_id: UUID | None,
+    finding_severity: Severity | None = None,
+) -> AuditEvent:
+    require_role(actor, Role.REVIEWER)
+    if session.get(SubmissionVersion, version_id, with_for_update=True) is None:
+        raise MissingRecord("Submission version not found.")
+    review = read_review(session, actor, version_id, run_id)
+    if review.run.status in {RunStatus.QUEUED, RunStatus.RUNNING}:
+        raise StateConflict("Wait for the attempt to finish before recording an assessment.")
+    item = next((item for item in review.items if item.target == target), None)
+    if item is None:
+        try:
+            if not target.startswith("manual:") or str(UUID(target[7:])) != target[7:]:
+                raise ValueError
+        except ValueError:
+            raise MissingRecord("Review item not found for this attempt.") from None
+        if judgment == ReviewJudgment.USE_AUTOMATION or not correction.strip():
+            raise InvalidInput("Describe the reviewer-added check and record its assessment.")
+    current_id = next(
+        (entry.id for entry in reversed(review.assessments) if entry.target == target), None,
+    )
+    if current_id != expected_assessment_id:
+        raise StateConflict("A newer assessment was recorded. Review it before saving.")
+    if not reason.strip():
+        raise InvalidInput("An assessment requires a rationale.")
+    if finding_severity is not None and not target.startswith("finding:"):
+        raise InvalidInput("Severity can be revised on a finding.")
+    event = AuditEvent(
+        action=AuditAction.REVIEW_ADJUSTED, actor_id=actor.id, version_id=version_id, run_id=run_id,
+        details={
+            "target": target, "title": item.title if item else correction,
+            "judgment": judgment, "reason": reason, "correction": correction,
+            "evidence": evidence, "attempt": review.run.attempt,
+            "finding_severity": finding_severity,
+        },
+    )
+    session.add(event)
+    session.flush()
+    return event
 
 
 def list_decisions(session: Session, actor: Principal, version_id: UUID) -> list[Decision]:
@@ -290,8 +361,15 @@ def record_decision(
     *,
     run_id: UUID | None = None,
     expected_decision_id: UUID | None | Literal[False] = False,
+    expected_review_state_id: UUID | None | Literal[False] = False,
+    handoff_reviewer_id: UUID | None = None,
+    expected_reviewer_id: UUID | None | Literal[False] = False,
+    review_mode: ReviewMode | None = None,
+    handling_seconds: int | None = None,
 ) -> Decision:
     require_role(actor, Role.REVIEWER)
+    if outcome == Outcome.APPROVED:
+        session.execute(select(func.pg_advisory_xact_lock_shared(CATALOG_LOCK)))
     lock_current_version(session, actor, version_id)
     if not reason.strip():
         raise InvalidInput("A decision requires a reason.")
@@ -304,12 +382,32 @@ def record_decision(
         )
         if current_id != expected_decision_id:
             raise StateConflict("Another decision was recorded. Review it before saving.")
+    applied_state_id = None
+    if outcome == Outcome.APPROVED:
+        version = session.get_one(SubmissionVersion, version_id, with_for_update=True)
+        review = _approval_run(session, actor, version, run_id, expected_review_state_id)
+        run_id = review.run.id
+        applied_state_id = review.review_state_id
+    if handoff_reviewer_id is not None:
+        if outcome != Outcome.ESCALATED:
+            raise InvalidInput("A handoff reviewer is only available for escalation.")
+        version = session.get_one(SubmissionVersion, version_id)
+        assign_reviewer(
+            session, actor, version.submission_id, handoff_reviewer_id,
+            expected_reviewer_id=expected_reviewer_id,
+        )
+    if (review_mode is None) != (handling_seconds is None) or (
+        handling_seconds is not None and not 1 <= handling_seconds <= 14400
+    ):
+        raise InvalidInput("A handling sample requires a review mode and 1 to 14400 seconds.")
     decision = Decision(
         version_id=version_id,
         reviewer_id=actor.id,
         outcome=outcome,
         reason=reason,
         run_id=run_id,
+        review_mode=review_mode,
+        handling_seconds=handling_seconds,
     )
     session.add(decision)
     session.flush()
@@ -320,12 +418,48 @@ def record_decision(
             "decision_id": str(decision.id),
             "outcome": outcome,
             "reason": reason,
+            "review_state_id": str(applied_state_id) if applied_state_id else None,
+            "review_mode": review_mode,
+            "handling_seconds": handling_seconds,
         },
         actor_id=actor.id,
         version_id=version_id,
         run_id=run_id,
     )
     return decision
+
+
+def _approval_run(
+    session: Session, actor: Principal, version: SubmissionVersion, cited_run_id: UUID | None,
+    expected_review_state_id: UUID | None | Literal[False],
+) -> ReviewDetails:
+    latest = session.scalar(_runs_for_version(version.id).limit(1))
+    if latest is None:
+        raise StateConflict("Queue checks to capture the current catalog before approving.")
+    if cited_run_id is not None and cited_run_id != latest.id:
+        raise StateConflict("Use the latest review attempt to approve this version.")
+    product, organization = session.execute(
+        select(Product, Organization)
+        .select_from(Submission)
+        .join(Product, Product.id == Submission.product_id)
+        .join(Organization, Organization.id == Submission.organization_id)
+        .where(Submission.id == version.submission_id),
+    ).one()
+    approved_product, policies = review_catalog(
+        session, product, version.channel, organization.kind,
+    )
+    if latest.product_revision_id != approved_product.id or {
+        code: item.get("revision_id") for code, item in latest.policies.items()
+    } != {code: item["revision_id"] for code, item in policies.items()}:
+        raise StateConflict("The product or policy catalog changed. Rerun checks before approving.")
+    review = read_review(session, actor, version.id, latest.id)
+    if review.run.status in {RunStatus.QUEUED, RunStatus.RUNNING}:
+        raise StateConflict("Wait for the latest attempt to finish before approving.")
+    if expected_review_state_id is not False and review.review_state_id != expected_review_state_id:
+        raise StateConflict("A reviewer changed this assessment. Review the updates before saving.")
+    if review.approval_issues:
+        raise StateConflict(f"{review.approval_issues[0].title} before approving.")
+    return review
 
 
 def override_finding(
@@ -341,6 +475,8 @@ def override_finding(
     require_role(actor, Role.REVIEWER)
     if not reason.strip():
         raise InvalidInput("An override requires a reason.")
+    if session.get(SubmissionVersion, version_id, with_for_update=True) is None:
+        raise MissingRecord("Finding not found for this version.")
     finding = session.scalar(
         select(Finding)
         .join(ReviewRun, ReviewRun.id == Finding.run_id)

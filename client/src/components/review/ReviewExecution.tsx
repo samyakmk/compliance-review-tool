@@ -4,12 +4,13 @@ import { runLabels, stageNames } from '../ReviewProgress'
 import { EvidenceList, type LocateEvidence } from './EvidenceList'
 import { fieldName, formatTimestamp } from './reviewDetails'
 
-export function ReviewExecution({ execution, attempts, stage, setStage, onLocate }: {
+export function ReviewExecution({ execution, attempts, stage, setStage, onLocate, onInspect }: {
   execution: Execution
   attempts?: Run[]
   stage: number | null
   setStage: (position: number | null) => void
   onLocate: LocateEvidence
+  onInspect: (target: string) => void
 }) {
   const { run, steps, product } = execution
   const byPosition = new Map(steps.map((step) => [step.position, step]))
@@ -61,7 +62,7 @@ export function ReviewExecution({ execution, attempts, stage, setStage, onLocate
                   </button>
                 </h4>
                 <div id={`stage-${position}`} hidden={!open} className="border-t border-line px-4 py-4">
-                  {open && (step ? <StageDetails step={step} onLocate={onLocate} /> : (
+                  {open && (step ? <StageDetails step={step} onLocate={onLocate} onInspect={() => onInspect(`stage:${position}`)} /> : (
                     <p className="text-sm text-muted">This stage has no recorded inputs or results.</p>
                   ))}
                 </div>
@@ -78,7 +79,9 @@ function RunField({ label, value }: { label: string; value: string }) {
   return <div className="min-w-0"><dt className="font-semibold text-muted">{label}</dt><dd className="mt-0.5 font-extrabold">{value}</dd></div>
 }
 
-function StageDetails({ step, onLocate }: { step: ExecutionStep; onLocate: LocateEvidence }) {
+function StageDetails({ step, onLocate, onInspect }: {
+  step: ExecutionStep; onLocate: LocateEvidence; onInspect: () => void
+}) {
   const payloads = [{ title: 'Stage inputs', data: step.inputs }, { title: 'Stage output', data: step.result }]
   return (
     <div className="space-y-4">
@@ -101,6 +104,7 @@ function StageDetails({ step, onLocate }: { step: ExecutionStep; onLocate: Locat
         {step.evidence.length > 0 ? <EvidenceList evidence={step.evidence} onLocate={onLocate} />
           : <p className="text-xs text-muted">No asset evidence recorded.</p>}
       </div>
+      <button type="button" className="button button-compact" onClick={onInspect}>Assess this stage</button>
     </div>
   )
 }

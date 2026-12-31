@@ -1,381 +1,149 @@
 {
   "sha256": "25f73ca6734e1922d1f4e79e8a8d29c33303a268db2e0ae021fecf1cb2e24d32",
-  "policy_codes": [
-    "CLM-02",
-    "DSC-01",
-    "PL-01"
-  ],
-  "captures": [
-    {
-      "catalog_sha256": "668d4ad33811683d04fab249bd1818ef5316d0d01643f89705f0695958e623b2",
-      "model": "gpt-5.4-mini",
-      "elapsed_seconds": 7.199,
-      "responses": {
-        "VisualTranscript": {
-          "pages": [
-            {
-              "page": 1,
-              "blocks": [
-                {
-                  "text": "ClearPath",
-                  "region": "top"
-                },
-                {
-                  "text": "FLEX PERSONAL LOAN",
-                  "region": "top"
-                },
-                {
-                  "text": "A LITTLE ROOM TO GROW",
-                  "region": "middle"
-                },
-                {
-                  "text": "Make room for\nwhat’s next.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Borrow up to $45,000.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Fixed APRs from 5.99%.",
-                  "region": "middle"
-                },
-                {
-                  "text": "From home projects to the big items on your list, find\nroom in your budget for what comes next.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Loans are subject to eligibility and credit approval.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Check my rate",
-                  "region": "bottom"
-                },
-                {
-                  "text": "ClearPath · Consumer Lending",
-                  "region": "bottom"
-                }
-              ],
-              "has_unreadable_text": false
-            }
-          ]
-        },
-        "ContextReview": {
-          "issues": [
-            {
-              "category": "product_terms",
-              "severity": "high",
-              "title": "Advertised loan amount exceeds approved maximum",
-              "policy_code": "PL-01",
-              "product_refs": [
-                "term:principal_max",
-                "term:principal_min",
-                "claim:borrow-up-to",
-                "disclosure:eligibility"
-              ],
-              "evidence": [
-                {
-                  "block_id": "1-V5",
-                  "quote": "Borrow up to $45,000."
-                }
-              ],
-              "explanation": "The creative claims a loan amount above the approved product maximum. The catalog allows $2,000 to $35,000, but the ad says $45,000. The amount claim is paired with the eligibility disclosure, but the amount itself is still inaccurate.",
-              "correction": "Change the amount claim to an approved figure, e.g. borrow up to $35,000, and keep the eligibility disclosure beside it.",
-              "uncertainty": "None."
-            },
-            {
-              "category": "disclosure",
-              "severity": "medium",
-              "title": "Missing required rate qualification beside APR claim",
-              "policy_code": "DSC-01",
-              "product_refs": [
-                "claim:fixed-apr-from",
-                "disclosure:rate-qualification",
-                "term:fixed_apr_min",
-                "term:fixed_apr_max"
-              ],
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Fixed APRs from 5.99%."
-                }
-              ],
-              "explanation": "The APR claim is numerically specific, so the approved rate qualification must appear beside it. The asset shows only the APR teaser and no matching qualification text near it. The approved qualification would need to state the full APR range and that APR depends on creditworthiness, loan amount, and repayment term.",
-              "correction": "Add the approved rate qualification beside the APR claim: \"Fixed APRs range from 6.99% to 24.99%. Your APR depends on creditworthiness, loan amount and repayment term.\"",
-              "uncertainty": "The visible layout shows no qualification near the APR claim; only the text layer confirms the claim and nearby copy."
-            },
-            {
-              "category": "misleading_claim",
-              "severity": "high",
-              "title": "APR teaser is below the approved minimum and misstates the range",
-              "policy_code": "DSC-01",
-              "product_refs": [
-                "claim:fixed-apr-from",
-                "term:fixed_apr_min",
-                "term:fixed_apr_max",
-                "disclosure:rate-qualification"
-              ],
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Fixed APRs from 5.99%."
-                }
-              ],
-              "explanation": "The ad states an APR starting at 5.99%, but the approved minimum fixed APR is 6.99%. This is a substantive numerical mismatch and can mislead consumers about the rate available.",
-              "correction": "Revise the teaser to an approved rate, such as \"Fixed APRs from 6.99%.\" and include the full approved APR range and qualification disclosure.",
-              "uncertainty": "None."
-            }
-          ],
-          "policy_assessments": [
-            {
-              "key": "CLM-02",
-              "status": "satisfied",
-              "explanation": "The creative includes an eligibility disclaimer and does not claim guaranteed approval. The relevant supporting text is present.",
-              "evidence": [
-                {
-                  "block_id": "1-V8",
-                  "quote": "Loans are subject to eligibility and credit approval."
-                }
-              ]
-            },
-            {
-              "key": "DSC-01",
-              "status": "issue",
-              "explanation": "A numerical APR claim is present, but the advertised starting APR does not match the approved range and the required rate qualification is not shown beside the claim.",
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Fixed APRs from 5.99%."
-                }
-              ]
-            },
-            {
-              "key": "PL-01",
-              "status": "issue",
-              "explanation": "The loan amount claim exceeds the approved principal maximum.",
-              "evidence": [
-                {
-                  "block_id": "1-V5",
-                  "quote": "Borrow up to $45,000."
-                }
-              ]
-            }
-          ],
-          "disclosure_assessments": [
-            {
-              "key": "rate-qualification",
-              "status": "issue",
-              "explanation": "The APR teaser triggers the rate-qualification disclosure, but no matching qualification text is visible beside the claim.",
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Fixed APRs from 5.99%."
-                }
-              ]
-            },
-            {
-              "key": "eligibility",
-              "status": "satisfied",
-              "explanation": "The amount claim triggers the eligibility disclosure, and the approved copy is present in the creative.",
-              "evidence": [
-                {
-                  "block_id": "1-V5",
-                  "quote": "Borrow up to $45,000."
-                },
-                {
-                  "block_id": "1-V8",
-                  "quote": "Loans are subject to eligibility and credit approval."
-                }
-              ]
-            }
-          ]
-        }
+  "transcript": {
+    "pages": [
+      {
+        "page": 1,
+        "blocks": [
+          {
+            "text": "ClearPath",
+            "region": "top"
+          },
+          {
+            "text": "FLEX PERSONAL LOAN",
+            "region": "top"
+          },
+          {
+            "text": "A LITTLE ROOM TO GROW",
+            "region": "middle"
+          },
+          {
+            "text": "Make room for\nwhat’s next.",
+            "region": "middle"
+          },
+          {
+            "text": "Borrow up to $45,000.",
+            "region": "middle"
+          },
+          {
+            "text": "Fixed APRs from 5.99%.",
+            "region": "middle"
+          },
+          {
+            "text": "From home projects to the big items on your list, find\nroom in your budget for what comes next.",
+            "region": "middle"
+          },
+          {
+            "text": "Loans are subject to eligibility and credit approval.",
+            "region": "middle"
+          },
+          {
+            "text": "Check my rate",
+            "region": "middle"
+          },
+          {
+            "text": "ClearPath · Consumer Lending",
+            "region": "bottom"
+          }
+        ],
+        "has_unreadable_text": false
       }
-    },
-    {
-      "catalog_sha256": "218700d5dadeee6d3f014e53b5ca4b7c82bad20070f8ad07f18deb8fb790e1db",
-      "model": "gpt-5.4-mini",
-      "elapsed_seconds": 6.16,
-      "responses": {
-        "VisualTranscript": {
-          "pages": [
-            {
-              "page": 1,
-              "blocks": [
-                {
-                  "text": "ClearPath",
-                  "region": "top"
-                },
-                {
-                  "text": "FLEX PERSONAL LOAN",
-                  "region": "top"
-                },
-                {
-                  "text": "A LITTLE ROOM TO GROW",
-                  "region": "middle"
-                },
-                {
-                  "text": "Make room for\nwhat’s next.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Borrow up to $45,000.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Fixed APRs from 5.99%.",
-                  "region": "middle"
-                },
-                {
-                  "text": "From home projects to the big items on your list, find\nroom in your budget for what comes next.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Loans are subject to eligibility and credit approval.",
-                  "region": "middle"
-                },
-                {
-                  "text": "Check my rate",
-                  "region": "middle"
-                },
-                {
-                  "text": "ClearPath · Consumer Lending",
-                  "region": "bottom"
-                }
-              ],
-              "has_unreadable_text": false
-            }
-          ]
-        },
-        "ContextReview": {
-          "issues": [
-            {
-              "category": "product_terms",
-              "severity": "high",
-              "title": "Advertised loan amount exceeds approved maximum",
-              "policy_code": "PL-01",
-              "product_refs": [
-                "term:principal_min",
-                "term:principal_max",
-                "claim:borrow-up-to"
-              ],
-              "evidence": [
-                {
-                  "block_id": "1-V5",
-                  "quote": "Borrow up to $45,000."
-                }
-              ],
-              "explanation": "The creative advertises a loan amount above the approved range. The catalog allows $2,000 to $35,000, but the asset says $45,000, which is a direct mismatch and can mislead about available loan size.",
-              "correction": "Revise the amount to an approved figure, such as Borrow up to $35,000, and keep the eligibility disclosure nearby.",
-              "uncertainty": null
-            },
-            {
-              "category": "product_terms",
-              "severity": "high",
-              "title": "APR claim understates the approved minimum and omits the approved range",
-              "policy_code": "DSC-01",
-              "product_refs": [
-                "term:fixed_apr_min",
-                "term:fixed_apr_max",
-                "claim:fixed-apr-from",
-                "disclosure:rate-qualification"
-              ],
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Fixed APRs from 5.99%."
-                }
-              ],
-              "explanation": "The asset makes a numerical APR claim that does not match the approved fixed APR range. The approved range is 6.99% to 24.99%, but the creative states 5.99% as the starting APR and does not present the full approved range alongside the rate qualification.",
-              "correction": "Use the approved APR range and include the rate qualification, for example: Fixed APRs range from 6.99% to 24.99%. Your APR depends on creditworthiness, loan amount and repayment term.",
-              "uncertainty": null
-            },
-            {
-              "category": "disclosure",
-              "severity": "medium",
-              "title": "Required rate qualification is not visible with the APR claim",
-              "policy_code": "DSC-01",
-              "product_refs": [
-                "claim:fixed-apr-from",
-                "disclosure:rate-qualification"
-              ],
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Fixed APRs from 5.99%."
-                }
-              ],
-              "explanation": "A numerical APR claim triggers the rate-qualification disclosure. The only nearby rate text is the APR headline, and no visible rate-qualification text appears in the asset. The record’s disclosure check also marks this as needing review rather than finding exact copy.",
-              "correction": "Add the approved rate qualification beside the APR claim: Fixed APRs range from 6.99% to 24.99%. Your APR depends on creditworthiness, loan amount and repayment term.",
-              "uncertainty": "The source record indicates no exact rate-qualification copy was found in the asset."
-            }
-          ],
-          "policy_assessments": [
-            {
-              "key": "CLM-02",
-              "status": "satisfied",
-              "explanation": "The asset does not promise unconditional approval. It includes the qualifying disclosure that loans are subject to eligibility and credit approval.",
-              "evidence": [
-                {
-                  "block_id": "1-V8",
-                  "quote": "Loans are subject to eligibility and credit approval."
-                }
-              ]
-            },
-            {
-              "key": "DSC-01",
-              "status": "issue",
-              "explanation": "The asset contains a numerical APR claim that does not match the approved APR range and lacks the required rate qualification beside the claim.",
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Fixed APRs from 5.99%."
-                }
-              ]
-            },
-            {
-              "key": "PL-01",
-              "status": "issue",
-              "explanation": "The asset advertises a loan amount above the approved maximum and therefore conflicts with the approved loan amount range.",
-              "evidence": [
-                {
-                  "block_id": "1-V5",
-                  "quote": "Borrow up to $45,000."
-                }
-              ]
-            }
-          ],
-          "disclosure_assessments": [
-            {
-              "key": "rate-qualification",
-              "status": "issue",
-              "explanation": "The APR claim triggers the rate-qualification disclosure, but no exact qualifying text is visible in the asset.",
-              "evidence": [
-                {
-                  "block_id": "1-V6",
-                  "quote": "Fixed APRs from 5.99%."
-                }
-              ]
-            },
-            {
-              "key": "eligibility",
-              "status": "satisfied",
-              "explanation": "The required eligibility disclosure appears in the asset and is visible near the loan amount callout.",
-              "evidence": [
-                {
-                  "block_id": "1-V5",
-                  "quote": "Borrow up to $45,000."
-                },
-                {
-                  "block_id": "1-V8",
-                  "quote": "Loans are subject to eligibility and credit approval."
-                }
-              ]
-            }
-          ]
-        }
+    ]
+  },
+  "review": {
+    "issues": [
+      {
+        "category": "disclosure",
+        "severity": "high",
+        "title": "ClearPath APR range and qualification missing",
+        "policy_code": "DSC-01",
+        "disclosure": {"key": "rate-qualification", "aspect": "wording"},
+        "product_refs": [
+          "disclosure:rate-qualification"
+        ],
+        "evidence": [
+          {
+            "block_id": "1-V6",
+            "quote": "Fixed APRs from 5.99%."
+          }
+        ],
+        "explanation": "The email gives a numerical starting APR without the full approved range or the factors that determine an individual rate.",
+        "correction": "Place the approved 6.99% to 24.99% fixed APR range and the rate qualification beside the teaser.",
+        "uncertainty": null
       }
-    }
-  ]
+    ],
+    "policy_assessments": [
+      {
+        "key": "PL-01",
+        "status": "issue",
+        "explanation": "The asset advertises a loan amount above the approved maximum and therefore conflicts with the approved loan amount range.",
+        "evidence": [
+          {
+            "block_id": "1-V5",
+            "quote": "Borrow up to $45,000."
+          }
+        ]
+      },
+      {
+        "key": "REG-Z24",
+        "status": "issue",
+        "explanation": "The displayed starting rate and loan maximum exceed the terms available for this fictional loan.",
+        "evidence": [
+          {
+            "block_id": "1-V6",
+            "quote": "Fixed APRs from 5.99%."
+          },
+          {
+            "block_id": "1-V5",
+            "quote": "Borrow up to $45,000."
+          }
+        ]
+      },
+      {
+        "key": "DSC-01",
+        "status": "issue",
+        "explanation": "The submitted email omits the internal rate qualification.",
+        "evidence": [
+          {
+            "block_id": "1-V6",
+            "quote": "Fixed APRs from 5.99%."
+          }
+        ]
+      },
+      {
+        "key": "CLM-02",
+        "status": "not_triggered",
+        "explanation": "The creative does not promise guaranteed or unconditional approval.",
+        "evidence": []
+      }
+    ],
+    "disclosure_assessments": [
+      {
+        "key": "rate-qualification",
+        "status": "issue",
+        "explanation": "The APR claim triggers the rate-qualification disclosure, but no exact qualifying text is visible in the asset.",
+        "evidence": [
+          {
+            "block_id": "1-V6",
+            "quote": "Fixed APRs from 5.99%."
+          }
+        ]
+      },
+      {
+        "key": "eligibility",
+        "status": "satisfied",
+        "explanation": "The required eligibility disclosure appears in the asset and is visible near the loan amount callout.",
+        "evidence": [
+          {
+            "block_id": "1-V5",
+            "quote": "Borrow up to $45,000."
+          },
+          {
+            "block_id": "1-V8",
+            "quote": "Loans are subject to eligibility and credit approval."
+          }
+        ]
+      }
+    ]
+  }
 }

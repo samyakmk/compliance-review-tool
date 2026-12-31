@@ -66,8 +66,8 @@ function Comparison({ before, after, revision }: {
   const next = useComparisonExecution(after, revision)
   const beforeExtraction = old.data?.steps.find((step) => step.position === 1 && step.status === 'succeeded')
   const afterExtraction = next.data?.steps.find((step) => step.position === 1 && step.status === 'succeeded')
-  const sameAsset = before.asset_sha256 === after.asset_sha256
-  const copy = !sameAsset && beforeExtraction && afterExtraction
+  const sameFiles = JSON.stringify(before.files.map(({ sha256 }) => sha256)) === JSON.stringify(after.files.map(({ sha256 }) => sha256))
+  const copy = !sameFiles && beforeExtraction && afterExtraction
     ? compareCopy(beforeExtraction.evidence, afterExtraction.evidence) : undefined
   const methodsDiffer = old.data && next.data && (
     old.data.run.engine_version !== next.data.run.engine_version
@@ -83,8 +83,9 @@ function Comparison({ before, after, revision }: {
     { label: 'Channel', before: channelNames[before.channel], after: channelNames[after.channel] },
     { label: 'Audience', before: before.audience, after: after.audience },
     { label: 'Campaign context', before: contextText(before), after: contextText(after) },
-    { label: 'Filename', before: before.filename, after: after.filename },
-    { label: 'File type', before: before.media_type, after: after.media_type },
+    { label: 'Uploaded files', before: before.files.map(({ filename }) => filename).join('\n'), after: after.files.map(({ filename }) => filename).join('\n') },
+    { label: 'File types', before: before.files.map(({ media_type }) => media_type).join('\n'), after: after.files.map(({ media_type }) => media_type).join('\n') },
+    { label: 'Google Drive links', before: before.google_drive_links.join('\n'), after: after.google_drive_links.join('\n') },
   ].filter((change) => change.before !== change.after)
   const loading = old.loading || next.loading
   const errors = [old, next].filter((source) => source.error !== undefined)
@@ -96,8 +97,10 @@ function Comparison({ before, after, revision }: {
       <p className="text-sm font-bold">Version {before.version_number} → Version {after.version_number}</p>
       <section className="space-y-3" aria-labelledby="copy-changes">
         <h3 id="copy-changes" className="text-sm font-extrabold">Marketing content changes</h3>
-        <p className="text-sm text-muted">{sameAsset
-          ? 'The asset files have identical contents.' : 'The asset file changed.'}</p>
+        {(before.files.length > 0 || after.files.length > 0) && <p className="text-sm text-muted">{sameFiles
+          ? 'The uploaded files have identical contents.' : 'The uploaded files changed.'}</p>}
+        {(before.google_drive_links.length > 0 || after.google_drive_links.length > 0) &&
+          <p className="text-sm text-muted">Google Drive links open the current content in Google.</p>}
         {changes.length > 0 && (
           <dl className="space-y-2">
             {changes.map((change) => <div key={change.label} className="rounded-lg bg-canvas p-3">
@@ -117,7 +120,7 @@ function Comparison({ before, after, revision }: {
         )}
         {copy && copy.removed.length + copy.added.length === 0 &&
           <p className="text-sm text-muted">No changes in the extracted marketing copy.</p>}
-        {!sameAsset && !copy && !loading && !errors.length &&
+        {!sameFiles && !copy && !loading && !errors.length &&
           <p className="text-sm text-muted">Extracted copy is required from both versions to show text changes.</p>}
         {unreadable && <p className="text-xs font-semibold text-amber-900">Extraction flagged unreadable pages. Inspect both original assets for missing copy.</p>}
         <button className="button button-compact" type="button" aria-controls="comparison-originals"

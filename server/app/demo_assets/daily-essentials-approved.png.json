@@ -1,0 +1,129 @@
+{
+  "sha256": "a139c8870dcd206e310bf8e0804fe0c0c908316eab0cd7b20c4dc94757d685fe",
+  "transcript": {
+    "pages": [
+      {
+        "page": 1,
+        "blocks": [
+          {
+            "text": "ClearPath",
+            "region": "top"
+          },
+          {
+            "text": "EVERYDAY REWARDS CARD",
+            "region": "top"
+          },
+          {
+            "text": "MAKE EVERYDAY COUNT",
+            "region": "middle"
+          },
+          {
+            "text": "Daily essentials.",
+            "region": "middle"
+          },
+          {
+            "text": "ClearPath",
+            "region": "middle"
+          },
+          {
+            "text": "Earn 2% cash back on eligible purchases.",
+            "region": "bottom"
+          },
+          {
+            "text": "Rewards apply to eligible purchases. Balance transfers, cash advances, fees and returned purchases are excluded.",
+            "region": "bottom"
+          },
+          {
+            "text": "See the rewards terms.",
+            "region": "bottom"
+          },
+          {
+            "text": "https://clearpath.example/rewards-terms",
+            "region": "bottom"
+          },
+          {
+            "text": "Explore the card",
+            "region": "bottom"
+          }
+        ],
+        "has_unreadable_text": false
+      }
+    ]
+  },
+  "review": {
+    "issues": [],
+    "policy_assessments": [
+      {
+        "key": "CLM-02",
+        "status": "not_triggered",
+        "explanation": "The creative contains no guaranteed approval or unconditional eligibility language.",
+        "evidence": []
+      },
+      {
+        "key": "DSC-01",
+        "status": "not_triggered",
+        "explanation": "No numerical purchase APR claim appears in the visible creative, so the APR disclosure requirement is not triggered.",
+        "evidence": []
+      },
+      {
+        "key": "CLM-03",
+        "status": "satisfied",
+        "explanation": "The mockup shows the approved rewards rate, eligible purchases, the four exclusions and the fictional terms URL.",
+        "evidence": [
+          {
+            "block_id": "1-V6",
+            "quote": "Earn 2% cash back on eligible purchases."
+          },
+          {
+            "block_id": "1-V7",
+            "quote": "Balance transfers, cash advances, fees and returned purchases are excluded."
+          },
+          {
+            "block_id": "1-V9",
+            "quote": "https://clearpath.example/rewards-terms"
+          }
+        ]
+      },
+      {
+        "key": "SOC-01",
+        "status": "satisfied",
+        "explanation": "The qualifications are visible in the submitted artwork.",
+        "evidence": [
+          {
+            "block_id": "1-V7",
+            "quote": "Balance transfers, cash advances, fees and returned purchases are excluded."
+          }
+        ]
+      },
+      {
+        "key": "REG-Z16",
+        "status": "not_triggered",
+        "explanation": "The claim describes cash-back rewards, with no annual fee, other credit fee or APR claim in the artwork.",
+        "evidence": []
+      }
+    ],
+    "disclosure_assessments": [
+      {
+        "key": "purchase-apr",
+        "status": "not_triggered",
+        "explanation": "No purchase APR claim is shown in the visible asset, so the APR disclosure is not required for this creative.",
+        "evidence": []
+      },
+      {
+        "key": "rewards-qualification",
+        "status": "satisfied",
+        "explanation": "The submitted mockup shows the exclusions and the terms URL. Destination behavior is outside the static mockup.",
+        "evidence": [
+          {
+            "block_id": "1-V7",
+            "quote": "Balance transfers, cash advances, fees and returned purchases are excluded."
+          },
+          {
+            "block_id": "1-V9",
+            "quote": "https://clearpath.example/rewards-terms"
+          }
+        ]
+      }
+    ]
+  }
+}
